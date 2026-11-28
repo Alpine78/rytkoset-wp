@@ -162,6 +162,73 @@ Mollien kolme käyttöönotto-ohjetta ovat lepääviä palautusohjeita. Mollie-k
 ei poisteta, eikä lisäosaa deaktivoida ennen kuin avoimet Mollie-maksut ja
 niiden webhook-päivitysten tarve on tarkistettu.
 
+## Visma Payn testikäyttöönotto
+
+Käytä devissä virallista [Visma Pay for WooCommerce](https://wordpress.org/plugins/visma-pay-payment-gateway/)
+-lisäosaa ja Visman [testikauppiaan tiliä](https://www.vismapay.fi/tilaa-testitunnukset).
+Lisäosa asennetaan erikseen WordPress-hallinnassa.
+
+1. Tarkista devin WooCommerce-versio, kassalohko, HPOS-asetus ja nykyiset
+   maksutavat. Kytke oikeita maksuja vastaanottavat maksutavat dev-kassalta
+   pois tai vaihda ne testitilaan. Ohjaa testitilaukset ja jäsenyysviestit
+   testivastaanottajille ja eristä jäsen- ja postituslistaintegraatiot.
+   Sama tarkistus tehdään, jos devin tietokanta palautetaan tuotantokopiosta.
+2. Asenna lisäosa kohdasta **Lisäosat → Lisää uusi** ja kirjaa asennettu
+   versio. Avaa **WooCommerce → Asetukset → Maksut → Visma Pay**. Syötä
+   testikauppiaan API-avain ja yksityinen avain suoraan asetuksiin. Käytä
+   deville omaa tilausnumeron etuliitettä.
+3. Aloita Visman maksusivulle ohjaavalla vaihtoehdolla. Poista
+   maksutapojen upotus kassalle käytöstä ja tarkista muut asetukset
+   ja saatavilla olevat maksutavat [Visman lisäosaohjeesta](https://www.vismapay.com/docs/web_payments/?page=plugins).
+   Tarkista, että Visma Payn palvelinilmoitus pääsee HTTPS:n kautta
+   WooCommerceen ja että kassa ja maksun paluu toimivat ilman välimuistia.
+
+### Devin hyväksymistestaus
+
+- Maksa synteettisillä ostajatiedoilla ainakin jäsenmaksu ja tavallinen
+  tuote. Tarkista kassalohko, kieli, EUR ja näkyvä näppäimistökohdistus
+  työpöydällä sekä mobiilissa, vaaleassa ja tummassa teemassa.
+- Käytä [Visman testimaksutapoja](https://www.vismapay.com/docs/web_payments/?page=testing).
+  Testaa onnistuminen, kortin hylkäys, pankkimaksun keskeytys ja
+  **Oma tili → Tilaukset → Maksa / yritä uudelleen**.
+- Tarkista maksun summa ja tilausnumero kauppiasportaalista sekä
+  WooCommercen tila, kiitossivu ja tilausviestit. Varmista, että jäsenyys
+  aktivoituu kerran vahvistetusta maksusta ja pysyy ennallaan, jos maksu
+  hylätään tai keskeytetään.
+- Varmista palvelinilmoitus myös ilman selaimen paluuta. Tarkista vielä
+  tilaus ja sivuvaikutukset, kun samasta maksusta tulee sekä ilmoitus että
+  selaimen paluu. Tarkista maksamattoman tilauksen aikakatkaisu sekä
+  menettely, jos maksu vahvistuu vasta tilauksen peruunnuttua.
+- Lisäosan versiossa 1.2.2 maksun palautus tehdään
+  [Visma Payn kauppiasportaalissa](https://community.visma.com/t5/Visma-Pay-kayttovinkit/Verkkomaksun-hyvitys-ilmaisessa-perusversiossa/ta-p/430036).
+  Tee testihyvitys siellä.
+  Tarkista portaalin tila ja kirjaa vahvistettu hyvitys manuaaliseksi
+  hyvitykseksi WooCommerceen. Tarkista myös, miten ylläpidon
+  peruutus- ja hyvityspyyntö käsitellään tällä työnkululla.
+
+Kirjaa tikettiin tulokset sekä WordPressin, WooCommercen ja lisäosan
+versiot. Käytä tuloksissa testitilausten numeroita ja tiloja ilman avaimia
+tai ostajatietoja.
+
+### Tuotantoon siirtyminen
+
+- Avaa tuotantomaksut, kun devin testit on hyväksytty, yhdistyksen
+  Visma Pay -sopimus on voimassa ja tuotannon maksutavat on vahvistettu.
+  Käytä devissä hyväksyttyä lisäosaversiota, tuotannon omaa avainparia
+  ja tilausnumeron etuliitettä.
+- Päivitä julkaistut maksu- ja toimitusehdot, tietosuojaseloste ja
+  niiden versioidut kopiot sekä tukichatin Paytrail-maininta
+  (`inc/chat.php`) ja tarvittaessa chatin FAQ.
+- Ota talteen kassan nykyiset asetukset ja tarkista avoimet
+  Paytrail-maksut. Tee tuotannossa pieni vahvistusmaksu ja varmista tila
+  sekä hyvitys ennen kuin suljet Paytrailin uusilta maksuilta. Säilytä
+  vanhojen maksujen tilapäivitykset ja hyvityspääsy sekä pidä sopimus
+  voimassa niin kauan kuin Paytrailia tarvitaan.
+- Jos vaihto pitää perua, palauta Paytrail kassalle ja sulje Visma Pay
+  uusilta maksuilta. Säilytä pääsy jo aloitettujen Visma-maksujen
+  käsittelyyn. Palauta asiakkaalle näkyvät maksutiedot vastaamaan
+  kassaa.
+
 ## Oma tili -näkymän tekninen rakenne
 
 `inc/woocommerce-my-account.php` ja `woocommerce/myaccount/navigation.php` /
