@@ -142,8 +142,8 @@ final class ChatRequestHandlerTest extends Rytkoset_Theme_Test_Case {
 	public function test_verified_concept_sections_use_one_plain_completion(): void {
 		$this->configure_chat_backend();
 		$this->register_payment_terms_page(
-			'<h2>Maksutavat</h2><p>Maksut välittää Paytrail. Käytettävissä olevat maksutavat näkyvät kassalla.</p>'
-			. '<h2>Maksupalvelutarjoaja</h2><p>Maksupalveluntarjoajana toimii Paytrail Oyj.</p>'
+			'<h2>Maksutavat</h2><p>Maksut välittää Visma Pay. Käytettävissä olevat maksutavat näkyvät kassalla.</p>'
+			. '<h2>Maksupalvelutarjoaja</h2><p>Maksupalveluntarjoajana toimii Visma Payments Oy.</p>'
 			. '<h2>Toimitus</h2><p>Postitettavat tuotteet käsitellään 1–3 arkipäivässä.</p>'
 		);
 		$this->queue_mistral_response(
@@ -168,8 +168,9 @@ final class ChatRequestHandlerTest extends Rytkoset_Theme_Test_Case {
 		$payload = json_decode( $GLOBALS['rytkoset_test_http_requests'][0]['args']['body'], true );
 		$this->assertIsArray( $payload );
 		$this->assertSame( 'none', $payload['tool_choice'] );
-		$this->assertStringContainsString( 'Maksut välittää Paytrail', $payload['messages'][0]['content'] );
-		$this->assertStringContainsString( 'Maksupalveluntarjoajana toimii Paytrail Oyj', $payload['messages'][0]['content'] );
+		$this->assertStringContainsString( 'Maksut välittää Visma Pay', $payload['messages'][0]['content'] );
+		$this->assertStringContainsString( 'Maksupalveluntarjoajana toimii Visma Payments Oy', $payload['messages'][0]['content'] );
+		$this->assertStringNotContainsString( 'Paytrail', $payload['messages'][0]['content'] );
 		$this->assertStringNotContainsString( 'Postitettavat tuotteet', $payload['messages'][0]['content'] );
 	}
 
