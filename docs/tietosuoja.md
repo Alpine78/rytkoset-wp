@@ -59,7 +59,7 @@ Sisäinen seloste käsittelytoimista on tiedostossa [`docs/tietosuoja-kasittelyt
 
 ## Suomenkielinen pohja (kopioitavaksi)
 
-> Pohja noudattaa WordPressin sisäänrakennetun tietosuojaohjeen rakennetta ja huomioi tämän sivuston todelliset tietovirrat (käyttäjätilit, tapahtumailmoittautumiset, WooCommerce-jäsenmaksut, Paytrail-maksunkäsittely, AcyMailing-uutiskirjeet). Tapahtumailmoittautumisten 12 kuukauden säilytysaika sekä Turnstilen tuotantokäyttö ja pre-clearance-asetus **on tarkistettava** ennen julkaisua.
+> Pohja noudattaa WordPressin tietosuojaohjeen rakennetta ja kuvaa sivuston käyttäjätilejä, tapahtumailmoittautumisia, WooCommerce-jäsenmaksuja, maksunvälitystä ja AcyMailing-uutiskirjeitä. Julkaise Visma Payn maksutiedot maksunvälittäjän vaihdon yhteydessä. Tapahtumailmoittautumisten 12 kuukauden säilytysaika sekä Turnstilen tuotantokäyttö ja pre-clearance-asetus **on tarkistettava** ennen julkaisua.
 
 > Sukututkimusrekisteri käsitellään erillisessä rekisteriselosteessa: `/sukuseura/rekisteriseloste/`.
 
@@ -111,7 +111,7 @@ Jos olet alle 13-vuotias, et voi tietosuojalain (1050/2018) 5 §:n mukaan itse a
 
 Kun rekisteröidyt sivustolle, tallennamme nimesi ja sähköpostiosoitteesi sekä mahdolliset profiilitiedot, jotka itse annat. Tietoja käytetään käyttäjätilin ylläpitoon, kirjautumiseen ja jäsenviestintään.
 
-Jos olet yhdistyksen jäsen, ylläpito voi jäsenrekisterin perusteella kytkeä jäsenyytesi käyttäjätiliisi, jotta saat sivuston jäsenedut käyttöösi. Jos sähköpostiosoitteellasi ei vielä ole käyttäjätiliä, osoitteeseen voidaan lähettää kertaluonteinen viesti, jossa kerrotaan tietojen olevan peräisin yhdistyksen jäsenrekisteristä ja ohjataan luomaan tili samalla osoitteella. Jäsenyyden kytkentää odottavat tiedot (sähköpostiosoite ja jäsenyyden tyyppi- ja voimassaolotiedot) säilytetään vain kytkentää varten, ja niiden poistoa voi pyytää rekisterinpitäjältä. Käsittelystä pidetään ylläpidon lokia (osoite, lopputulos, käsittelijä, aika).
+Jos olet yhdistyksen jäsen, ylläpito voi jäsenrekisterin perusteella kytkeä jäsenyytesi käyttäjätiliisi, jotta saat sivuston jäsenedut käyttöösi. Jos sähköpostiosoitteellasi ei vielä ole käyttäjätiliä, osoitteeseen voidaan lähettää kertaluonteinen viesti, jossa kerrotaan tietojen olevan peräisin yhdistyksen jäsenrekisteristä ja ohjataan luomaan tili samalla osoitteella. Jäsenyys kytketään tiliin vasta, kun olet osoittanut hallitsevasi sähköpostiosoitetta asettamalla tilin salasanan osoitteeseen lähetetyn linkin kautta; pelkkä tilin luominen osoitteellasi ei riitä. Tieto vahvistetusta osoitteesta tallennetaan käyttäjätilin tietoihin. Jäsenyyden kytkentää odottavat tiedot (sähköpostiosoite ja jäsenyyden tyyppi- ja voimassaolotiedot) säilytetään vain kytkentää varten, ja niiden poistoa voi pyytää rekisterinpitäjältä. Käsittelystä pidetään ylläpidon lokia (osoite, lopputulos, käsittelijä, aika).
 
 ### Rekisteröinnin bottisuoja
 
@@ -195,7 +195,7 @@ Verkkokaupassa (esimerkiksi toimintakauden jäsenmaksu, ainaisjäsenmaksu, Tampe
 - maksutapahtuman viitetiedot
 - jäsenyyteen liittyvät tiedot
 
-Tilauksen käsittelyyn tarvittavat yhteys- ja maksutiedot ovat pakollisia, jotta tilaus voidaan vastaanottaa, maksaa ja kirjata. Maksunkäsittelyn suorittaa Paytrail Oyj. Emme tallenna maksukortin tai pankkitilin tietoja omiin järjestelmiimme. Tilaustiedot säilytetään kirjanpitolain edellyttämän ajan (tositteet vähintään kuusi vuotta sen vuoden lopusta, jonka aikana tilikausi on päättynyt).
+Tilauksen käsittelyyn tarvittavat yhteys- ja maksutiedot ovat pakollisia, jotta tilaus voidaan vastaanottaa, maksaa ja kirjata. Visma Payments Oy (Visma Pay) välittää verkkokaupan maksut. Paytrail Oyj käsittelee kauttaan aiemmin tehtyjen maksujen mahdolliset tilapäivitykset ja hyvitykset. Emme tallenna maksukortin tai pankkitilin tietoja omiin järjestelmiimme. Tilaustiedot säilytetään kirjanpitolain edellyttämän ajan (tositteet vähintään kuusi vuotta sen vuoden lopusta, jonka aikana tilikausi on päättynyt).
 
 Maksullisen tapahtuman kassalla ostaja voi antaa osallistujan oman sähköpostiosoitteen vapaaehtoisesti. Osoitetta käytetään kyseisen tapahtuman käytännön viestintään ja mahdolliseen palautepyyntöön, ei uutiskirjeeseen. Osallistujalle ei lähetetä WooCommercen tilausvahvistusta tämän osoitteen perusteella, mutta ostajan tilausvahvistuksessa voivat näkyä kassalla annetut osallistujatiedot. Ilman osoitetta käytetään ostajan yhteystietoja. Ostajaa pyydetään hankkimaan osallistujan lupa ja kertomaan tietosuojaselosteesta. Toisen henkilön osoitteen käsittelyperuste ja informointiteksti vahvistetaan tietosuojasta vastaavan kanssa ennen tuotantokäyttöä. Osallistuja voi pyytää omalla osoitteellaan vain oman osallistujarivinsä tietojen viennin tai anonymisoinnin; tilauksen laskutus- ja kirjanpitotiedot säilyvät niitä koskevan velvoitteen ajan.
 
@@ -210,9 +210,12 @@ ja jäsenetujen hallintaan; virheellisen tai tarpeettoman perherivin korjaamista
 tai poistamista voi pyytää rekisterinpitäjältä.
 
 Jos perhejäsenelle ilmoitetulla sähköpostiosoitteella ei vielä ole
-käyttäjätiliä, osoitteeseen lähetetään kertaluonteinen viesti, jossa kerrotaan,
-että osoite on annettu perhejäsenmaksun yhteydessä, ohjataan tähän
-tietosuojaselosteeseen ja neuvotaan luomaan tili samalla osoitteella. Viestissä
+käyttäjätiliä tai tilin osoitetta ei ole vahvistettu, osoitteeseen lähetetään
+kertaluonteinen viesti, jossa kerrotaan, että osoite on annettu
+perhejäsenmaksun yhteydessä, ohjataan tähän tietosuojaselosteeseen ja neuvotaan
+luomaan tili samalla osoitteella tai vahvistamaan olemassa olevan tilin osoite.
+Perhejäsenyys linkitetään tiliin vasta, kun tilin haltija on asettanut
+salasanan osoitteeseen lähetetyn linkin kautta. Viestissä
 ei kerrota ostajan henkilöllisyyttä tai muita tilaustietoja. Ilman
 sähköpostiosoitetta tallennettu perherivi jää vain jäsenrekisteritiedoksi, eikä
 siitä lähetetä viestiä.
@@ -280,7 +283,7 @@ Sivustolla ei käytetä analytiikka- tai markkinointievästeitä. Voit estää e
 Emme myy emmekä luovuta henkilötietojasi ulkopuolisille tahoille markkinointitarkoituksiin. Käytämme seuraavia palveluntarjoajia tietojen käsittelyyn:
 
 - **Hosting**: Domainhotelli (palvelinlokit, varmuuskopiot)
-- **Maksunvälitys**: Paytrail Oyj (Suomi) — verkkokaupan maksujen käsittely
+- **Maksunvälitys**: Visma Payments Oy (Suomi) käsittelee verkkokaupan maksuja. Maksajan tietojen käsittely kuvataan [Visma Payn maksajarekisterin tietosuojaselosteessa](https://static.vismapay.com/terms/maksajarekisterin-tietosuojaseloste-visma-payments-oy-rekisterinpitajana.pdf). Paytrail Oyj (Suomi) käsittelee kauttaan tehtyjen maksujen jatkotoimet.
 - **Sähköposti / uutiskirje**: AcyMailing (yhdistyksen oma palvelin)
 - **Upotettu media**: YouTube / Google — videoiden katsomisen yhteydessä käsiteltävät tiedot
 - **Tekoälyavusteinen tukichatti**: Mistral AI SAS (Ranska/EU) — chattiin kirjoitettujen viestien käsittely vastausten tuottamiseksi
@@ -318,7 +321,7 @@ Sinulla on myös oikeus tehdä valitus tietosuojavaltuutetun toimistolle (tietos
 
 ## Mihin lähetämme tietosi
 
-Sivuston palvelin sijaitsee Suomessa. Paytrail Oyj käsittelee maksujen välittämiseksi tarvittavia tietoja. Tukichatin käsittelijä Mistral AI toimii EU-alueella.
+Sivuston palvelin sijaitsee Suomessa. Visma Payments Oy ja Paytrail Oyj käsittelevät kumpikin välittämiensä maksujen tietoja. Tukichatin käsittelijä Mistral AI toimii EU-alueella.
 
 Jos katsot sivustolle upotetun YouTube-videon, YouTube ja Google voivat käsitellä tietoja myös EU/ETA-alueen ulkopuolella omien tietosuojakäytäntöjensä mukaisesti.
 
@@ -343,6 +346,7 @@ Sivustolla käytetään LiteSpeed Cache -välimuistia suorituskyvyn parantamisee
 - Ilmoittautumislomakkeen GDPR-teksti: [`inc/event-registrations.php`](../wp-content/themes/rytkoset-theme/inc/event-registrations.php) — käyttää `get_privacy_policy_url()`-funktiota, joten linkki näkyy automaattisesti, kun tietosuojasivu on asetettu **Asetukset → Tietosuoja** -näkymässä.
 - Suostumuksen aikaleima tallennetaan meta-kenttään `_rytkoset_registration_gdpr_consent`.
 - Tapahtumailmoittautumisten anonymisointi: [`inc/event-registration-privacy.php`](../wp-content/themes/rytkoset-theme/inc/event-registration-privacy.php) (Privacy Tools -vienti/-poisto ja tapahtumakohtainen massa-anonymisointi) ja [`inc/event-registration-anonymization.php`](../wp-content/themes/rytkoset-theme/inc/event-registration-anonymization.php) (päivittäinen WP-Cron-ajo, joka anonymisoi yli 12 kuukautta vanhojen tapahtumien ilmoittautumiset automaattisesti). Anonymisoinnissa nimi korvataan arvolla `Anonymisoitu osallistuja`, sähköposti, ruokarajoitteet, lisätiedot ja käsin lisätyn tietueen henkilötiedon lähde (`_rytkoset_registration_personal_data_source`) poistetaan, ja tallennetaan aikaleima `_rytkoset_registration_anonymized_at`. Koodattu ilmoittautumisen lähde ja informoinnin tila säilyvät operatiivisena metatietona. Tekninen kuvaus: [`docs/events.md`](events.md).
+- Ilmoittautumistietueen tekninen osoitetunniste (`post_name`) on neutraali `ilmoittautuminen-…`, joten ilmoittautujan nimi ei jää tietokantaan anonymisoinnin jälkeen (#748); tarkemmin `docs/events.md`.
 - Albumien YouTube-upotukset: [`inc/gallery-albums.php`](../wp-content/themes/rytkoset-theme/inc/gallery-albums.php) — käyttää `youtube-nocookie.com`-osoitetta.
 - Sisältöön (esim. tapahtumasivun tallenne tai blogikirjoitus) upotetut YouTube-videot: [`inc/youtube-privacy.php`](../wp-content/themes/rytkoset-theme/inc/youtube-privacy.php) — `embed_oembed_html`-suodatin kirjoittaa WordPressin oEmbed-upotusten iframe-osoitteen muotoon `www.youtube-nocookie.com/embed/…`, myös Gutenbergin upotuslohkolle ja postmetaan välimuistitetuille tuloksille. Suodatin muuttaa vain osoitteen isäntänimen, joten iframen `title`-attribuutti säilyy. Näin selosteen lupaus toteutuu sisältötyypistä riippumatta.
 - Footerin linkki tulee `footer`-valikosta ([`footer.php`](../wp-content/themes/rytkoset-theme/footer.php)) — ei vaadi koodimuutoksia.

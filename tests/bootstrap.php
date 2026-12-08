@@ -40,7 +40,9 @@ $GLOBALS['rytkoset_test_object_terms'] = array(); // [post_id][taxonomy] => term
 $GLOBALS['rytkoset_test_products']     = array(); // [product_id] => WC_Product
 $GLOBALS['rytkoset_test_orders']       = array(); // [order_id] => WC_Order (wc_get_order)
 $GLOBALS['rytkoset_test_bought']       = array(); // ["user_id:product_id"] => true (wc_customer_bought_product)
+$GLOBALS['rytkoset_test_bought_by_email'] = array(); // ["email:product_id"] => true (billing email match)
 $GLOBALS['rytkoset_test_caps']         = array(); // [capability] => bool for the current user
+$GLOBALS['rytkoset_test_object_caps']  = array(); // ["capability:object_id"] => bool, overrides the map above
 $GLOBALS['rytkoset_test_current_post'] = 0;       // get_post() with no argument
 $GLOBALS['rytkoset_test_options']      = array(); // [option] => value (get_option/update_option)
 $GLOBALS['rytkoset_test_roles']        = array(); // [role slug] => WP_Role (get_role)
@@ -87,7 +89,9 @@ function rytkoset_test_reset(): void {
 	$GLOBALS['rytkoset_test_products']      = array();
 	$GLOBALS['rytkoset_test_orders']        = array();
 	$GLOBALS['rytkoset_test_bought']        = array();
+	$GLOBALS['rytkoset_test_bought_by_email'] = array();
 	$GLOBALS['rytkoset_test_caps']          = array();
+	$GLOBALS['rytkoset_test_object_caps']   = array();
 	$GLOBALS['rytkoset_test_current_post']  = 0;
 	$GLOBALS['rytkoset_test_options']       = array();
 	$GLOBALS['rytkoset_test_roles']         = array();
@@ -133,6 +137,26 @@ function rytkoset_test_register_user( int $id, string $email = '', string $displ
 }
 
 /**
+ * Registers a stub WP_User whose holder has proven control of the email address (#744).
+ *
+ * Stores the proof directly, without firing the verification action, so a test can
+ * set up an existing verified account without triggering the pending-benefit sweep.
+ *
+ * @param int    $id           User ID.
+ * @param string $email        Email address.
+ * @param string $display_name Display name.
+ * @param string $login        Login name.
+ * @return WP_User
+ */
+function rytkoset_test_register_verified_user( int $id, string $email = '', string $display_name = '', string $login = '' ): WP_User {
+	$user = rytkoset_test_register_user( $id, $email, $display_name, $login );
+
+	update_user_meta( $id, 'rytkoset_verified_email', strtolower( $email ) );
+
+	return $user;
+}
+
+/**
  * Registers a stub WP_Post in the test registry.
  *
  * @param int    $id     Post ID.
@@ -173,6 +197,9 @@ class WP_User {
 	public string $user_email;
 	public string $display_name;
 	public string $user_login;
+
+	/** @var string Registration time (UTC, mysql format); empty when a test does not need it. */
+	public string $user_registered = '';
 
 	public function __construct( int $id = 0, string $email = '', string $display_name = '', string $login = '' ) {
 		$this->ID           = $id;
@@ -757,6 +784,7 @@ class Rytkoset_Test_WPDB {
 	public string $prefix = 'wp_';
 	public string $users = 'wp_users';
 	public string $posts = 'wp_posts';
+	public string $options = 'wp_options';
 	public string $last_query = '';
 	public string $last_error = '';
 	/** @var array<int,mixed> */
@@ -824,6 +852,47 @@ class Rytkoset_Test_WPDB {
 	 * @param array<string,mixed> $data
 	 * @param array<string,mixed> $where
 	 */
+	/**
+	 * Emulates the atomic lock statements the theme runs against the options table:
+	 * `INSERT IGNORE` (fails when the row exists) and the compare-and-swap `UPDATE` / `DELETE`.
+	 */
+	public function query( string $query ) {
+		$this->last_query = $query;
+		$args             = array_map( 'strval', $this->last_prepare_args );
+
+		if ( false !== strpos( $query, 'INSERT IGNORE' ) && 2 === count( $args ) ) {
+			if ( array_key_exists( $args[0], $GLOBALS['rytkoset_test_options'] ) ) {
+				return 0;
+			}
+
+			$GLOBALS['rytkoset_test_options'][ $args[0] ] = $args[1];
+
+			return 1;
+		}
+
+		if ( 0 === strpos( $query, 'UPDATE' ) && 3 === count( $args ) ) {
+			if ( (string) ( $GLOBALS['rytkoset_test_options'][ $args[1] ] ?? '' ) !== $args[2] ) {
+				return 0;
+			}
+
+			$GLOBALS['rytkoset_test_options'][ $args[1] ] = $args[0];
+
+			return 1;
+		}
+
+		if ( 0 === strpos( $query, 'DELETE' ) && 2 === count( $args ) ) {
+			if ( (string) ( $GLOBALS['rytkoset_test_options'][ $args[0] ] ?? '' ) !== $args[1] ) {
+				return 0;
+			}
+
+			unset( $GLOBALS['rytkoset_test_options'][ $args[0] ] );
+
+			return 1;
+		}
+
+		return 0;
+	}
+
 	public function update( string $table, array $data, array $where, array $format = array(), array $where_format = array() ): int {
 		$this->updates[] = array(
 			'table' => $table,
@@ -962,6 +1031,19 @@ function sanitize_key( $key ) {
 	$key = strtolower( (string) $key );
 
 	return preg_replace( '/[^a-z0-9_\-]/', '', $key );
+}
+
+/**
+ * Simplified slug sanitizer: lower-cased ASCII words joined by hyphens.
+ */
+function sanitize_title( $title, $fallback_title = '', $context = 'save' ) {
+	$slug = strtr( mb_strtolower( (string) $title ), array( 'ä' => 'a', 'ö' => 'o', 'å' => 'a' ) );
+	$slug = trim( (string) preg_replace( '/[^a-z0-9_]+/', '-', $slug ), '-' );
+
+	return '' === $slug ? (string) $fallback_title : $slug;
+}
+
+function clean_post_cache( $post ): void {
 }
 
 function sanitize_text_field( $str ) {
@@ -1224,6 +1306,13 @@ function wp_specialchars_decode( $text, $quote_style = ENT_QUOTES ) {
 }
 
 function wp_mail( $to, $subject, $message, $headers = '', $attachments = array() ) {
+	// Mirrors core's short-circuit filter; tests also use it to act in the middle of a send run.
+	$pre = apply_filters( 'pre_wp_mail', null, compact( 'to', 'subject', 'message', 'headers', 'attachments' ) );
+
+	if ( null !== $pre ) {
+		return (bool) $pre;
+	}
+
 	$GLOBALS['rytkoset_test_mails'][] = array(
 		'to'      => $to,
 		'subject' => $subject,
@@ -1231,6 +1320,14 @@ function wp_mail( $to, $subject, $message, $headers = '', $attachments = array()
 		'headers' => $headers,
 	);
 
+	return true;
+}
+
+function __return_zero(): int {
+	return 0;
+}
+
+function wp_cache_delete( $key, $group = '' ): bool {
 	return true;
 }
 
@@ -1440,6 +1537,11 @@ function wp_insert_post( $postarr, $wp_error = false ) {
 		$post->post_status = (string) $postarr['post_status'];
 	}
 
+	// Mirrors core: a published post without an explicit slug gets one from its title.
+	$post->post_name = isset( $postarr['post_name'] ) && '' !== (string) $postarr['post_name']
+		? sanitize_title( (string) $postarr['post_name'] )
+		: ( 'publish' === $post->post_status ? sanitize_title( $post->post_title ) : '' );
+
 	foreach ( (array) ( $postarr['meta_input'] ?? array() ) as $meta_key => $meta_value ) {
 		update_post_meta( $post_id, (string) $meta_key, $meta_value );
 	}
@@ -1465,6 +1567,11 @@ function wp_update_post( $postarr, $wp_error = false ) {
 
 	if ( array_key_exists( 'post_status', $postarr ) ) {
 		$post->post_status = (string) $postarr['post_status'];
+	}
+
+	// Mirrors core: an existing slug is kept unless the update names a new one.
+	if ( array_key_exists( 'post_name', $postarr ) ) {
+		$post->post_name = sanitize_title( (string) $postarr['post_name'] );
 	}
 
 	foreach ( (array) ( $postarr['meta_input'] ?? array() ) as $meta_key => $meta_value ) {
@@ -1525,6 +1632,15 @@ function get_post_type_object( $post_type ) {
 }
 
 function current_user_can( $capability, ...$args ) {
+	// Optional per-object answer, e.g. "edit_post:123", for object-level checks.
+	if ( isset( $args[0] ) && is_scalar( $args[0] ) ) {
+		$object_key = $capability . ':' . $args[0];
+
+		if ( isset( $GLOBALS['rytkoset_test_object_caps'][ $object_key ] ) ) {
+			return (bool) $GLOBALS['rytkoset_test_object_caps'][ $object_key ];
+		}
+	}
+
 	return ! empty( $GLOBALS['rytkoset_test_caps'][ $capability ] );
 }
 
@@ -1664,7 +1780,13 @@ function wc_get_orders( $args = array() ) {
 }
 
 function wc_customer_bought_product( $email, $user_id, $product_id ): bool {
-	return ! empty( $GLOBALS['rytkoset_test_bought'][ (int) $user_id . ':' . (int) $product_id ] );
+	if ( ! empty( $GLOBALS['rytkoset_test_bought'][ (int) $user_id . ':' . (int) $product_id ] ) ) {
+		return true;
+	}
+
+	// Mirrors WooCommerce: a non-empty email also matches orders by billing email.
+	return '' !== (string) $email
+		&& ! empty( $GLOBALS['rytkoset_test_bought_by_email'][ strtolower( (string) $email ) . ':' . (int) $product_id ] );
 }
 
 function wpautop( $text ) {
@@ -2032,6 +2154,10 @@ function wp_lostpassword_url( $redirect = '' ): string {
 }
 
 function home_url( $path = '' ) {
+	return 'https://rytkoset.test' . $path;
+}
+
+function site_url( $path = '' ) {
 	return 'https://rytkoset.test' . $path;
 }
 

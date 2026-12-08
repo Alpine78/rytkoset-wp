@@ -1,8 +1,9 @@
 # WooCommerce: Paytrail-kokeilujakson käyttöönotto
 
 Tämä dokumentti kuvaa tiketin #530 Paytrail-kokeilujakson käyttöönoton,
-hyväksymistestauksen ja hallitun paluun Mollieen. Paytrail on nykyinen
-maksunvälittäjä; Mollie-koodia ja -ohjeita ei poisteta kokeilun aikana.
+hyväksymistestauksen ja hallitun paluun Mollieen. Siirtyminen Visma Payhin
+ja Paytrail-maksujen jatkokäsittely on kuvattu
+[`woocommerce-setup.md`](woocommerce-setup.md#tuotantoon-siirtyminen)-ohjeessa.
 
 ## Varmennettu nykytila 14.7.2026
 
@@ -26,9 +27,8 @@ Ennen kaikkien maksutapojen aktivointia varmista sekä devissä että tuotannoss
 2. Maksu- ja toimitusehdot kuvaavat maksutavat, toimitustavat, toimitusajat ja
    -kulut sekä peruutus-, palautus- ja hyvityskäytännöt.
 3. Asiakas voi lukea ja hyväksyä ehdot ennen maksua.
-4. Sivulla on Paytrailin toimittama pakollinen maksuehtoteksti täsmälleen
-   [`maksu-ja-toimitusehdot.md`](maksu-ja-toimitusehdot.md)-lähdekopion
-   **Maksupalvelutarjoaja**-kohdan mukaisena.
+4. Sivulla on Paytrailin toimittama pakollinen maksuehtoteksti
+   niin kauan kuin Paytrail on valittavissa kassalla.
 5. Tietosuojaseloste nimeää maksunkäsittelijäksi Paytrail Oyj:n.
 
 Versionoidut lähdekopiot eivät päivitä WordPress-sivuja automaattisesti.
