@@ -41,7 +41,7 @@ Tuotannossa käytössä olevat palveluntarjoajat ja niiden roolit on inventoitav
 - Mistral AI SAS: tukichatin viestit; käsittelysopimus, käsittelyalue ja alikäsittelijät
 - Gravatar / Automattic: kirjautuneiden käyttäjien profiilikuvat; tietosuojarooli, EU/ETA-alueen ulkopuolisten siirtojen suojatoimet ja palvelun käytöstä poistamisen vaikutus
 - Cloudflare, Inc.: Turnstilen tekniset signaalit; käsittelijärooli sivuston suojaamisessa, itsenäinen rekisterinpitäjä botintunnistuksen kehittämisessä, DPA, alikäsittelijät, säilytys ja EU/ETA-alueen ulkopuolisten siirtojen suojatoimet
-- tuotannossa käytössä oleva maksunvälittäjä, tällä hetkellä dokumentaation mukaan Paytrail: itsenäisen rekisterinpitäjän tai käsittelijän rooli sekä sopimusehdot
+- maksunvälittäjien roolit ja sopimusehdot: Visma Pay uusille verkkomaksuille vaihdon jälkeen ja Paytrail kauttaan tehtyjen maksujen jatkokäsittelylle
 - Klik: palvelin-, päivitys- tai varmuuskopiopääsy ja mahdollinen käsittelijärooli
 - sähköposti- ja mahdolliset taloushallintopalvelut, joita repo ei yksilöi.
 

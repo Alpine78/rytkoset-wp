@@ -59,7 +59,7 @@ Sisäinen seloste käsittelytoimista on tiedostossa [`docs/tietosuoja-kasittelyt
 
 ## Suomenkielinen pohja (kopioitavaksi)
 
-> Pohja noudattaa WordPressin sisäänrakennetun tietosuojaohjeen rakennetta ja huomioi tämän sivuston todelliset tietovirrat (käyttäjätilit, tapahtumailmoittautumiset, WooCommerce-jäsenmaksut, Paytrail-maksunkäsittely, AcyMailing-uutiskirjeet). Tapahtumailmoittautumisten 12 kuukauden säilytysaika sekä Turnstilen tuotantokäyttö ja pre-clearance-asetus **on tarkistettava** ennen julkaisua.
+> Pohja noudattaa WordPressin tietosuojaohjeen rakennetta ja kuvaa sivuston käyttäjätilejä, tapahtumailmoittautumisia, WooCommerce-jäsenmaksuja, maksunvälitystä ja AcyMailing-uutiskirjeitä. Julkaise Visma Payn maksutiedot maksunvälittäjän vaihdon yhteydessä. Tapahtumailmoittautumisten 12 kuukauden säilytysaika sekä Turnstilen tuotantokäyttö ja pre-clearance-asetus **on tarkistettava** ennen julkaisua.
 
 > Sukututkimusrekisteri käsitellään erillisessä rekisteriselosteessa: `/sukuseura/rekisteriseloste/`.
 
@@ -195,7 +195,7 @@ Verkkokaupassa (esimerkiksi toimintakauden jäsenmaksu, ainaisjäsenmaksu, Tampe
 - maksutapahtuman viitetiedot
 - jäsenyyteen liittyvät tiedot
 
-Tilauksen käsittelyyn tarvittavat yhteys- ja maksutiedot ovat pakollisia, jotta tilaus voidaan vastaanottaa, maksaa ja kirjata. Maksunkäsittelyn suorittaa Paytrail Oyj. Emme tallenna maksukortin tai pankkitilin tietoja omiin järjestelmiimme. Tilaustiedot säilytetään kirjanpitolain edellyttämän ajan (tositteet vähintään kuusi vuotta sen vuoden lopusta, jonka aikana tilikausi on päättynyt).
+Tilauksen käsittelyyn tarvittavat yhteys- ja maksutiedot ovat pakollisia, jotta tilaus voidaan vastaanottaa, maksaa ja kirjata. Visma Payments Oy (Visma Pay) välittää verkkokaupan maksut. Paytrail Oyj käsittelee kauttaan aiemmin tehtyjen maksujen mahdolliset tilapäivitykset ja hyvitykset. Emme tallenna maksukortin tai pankkitilin tietoja omiin järjestelmiimme. Tilaustiedot säilytetään kirjanpitolain edellyttämän ajan (tositteet vähintään kuusi vuotta sen vuoden lopusta, jonka aikana tilikausi on päättynyt).
 
 Maksullisen tapahtuman kassalla ostaja voi antaa osallistujan oman sähköpostiosoitteen vapaaehtoisesti. Osoitetta käytetään kyseisen tapahtuman käytännön viestintään ja mahdolliseen palautepyyntöön, ei uutiskirjeeseen. Osallistujalle ei lähetetä WooCommercen tilausvahvistusta tämän osoitteen perusteella, mutta ostajan tilausvahvistuksessa voivat näkyä kassalla annetut osallistujatiedot. Ilman osoitetta käytetään ostajan yhteystietoja. Ostajaa pyydetään hankkimaan osallistujan lupa ja kertomaan tietosuojaselosteesta. Toisen henkilön osoitteen käsittelyperuste ja informointiteksti vahvistetaan tietosuojasta vastaavan kanssa ennen tuotantokäyttöä. Osallistuja voi pyytää omalla osoitteellaan vain oman osallistujarivinsä tietojen viennin tai anonymisoinnin; tilauksen laskutus- ja kirjanpitotiedot säilyvät niitä koskevan velvoitteen ajan.
 
@@ -283,7 +283,7 @@ Sivustolla ei käytetä analytiikka- tai markkinointievästeitä. Voit estää e
 Emme myy emmekä luovuta henkilötietojasi ulkopuolisille tahoille markkinointitarkoituksiin. Käytämme seuraavia palveluntarjoajia tietojen käsittelyyn:
 
 - **Hosting**: Domainhotelli (palvelinlokit, varmuuskopiot)
-- **Maksunvälitys**: Paytrail Oyj (Suomi) — verkkokaupan maksujen käsittely
+- **Maksunvälitys**: Visma Payments Oy (Suomi) käsittelee verkkokaupan maksuja. Maksajan tietojen käsittely kuvataan [Visma Payn maksajarekisterin tietosuojaselosteessa](https://static.vismapay.com/terms/maksajarekisterin-tietosuojaseloste-visma-payments-oy-rekisterinpitajana.pdf). Paytrail Oyj (Suomi) käsittelee kauttaan tehtyjen maksujen jatkotoimet.
 - **Sähköposti / uutiskirje**: AcyMailing (yhdistyksen oma palvelin)
 - **Upotettu media**: YouTube / Google — videoiden katsomisen yhteydessä käsiteltävät tiedot
 - **Tekoälyavusteinen tukichatti**: Mistral AI SAS (Ranska/EU) — chattiin kirjoitettujen viestien käsittely vastausten tuottamiseksi
@@ -321,7 +321,7 @@ Sinulla on myös oikeus tehdä valitus tietosuojavaltuutetun toimistolle (tietos
 
 ## Mihin lähetämme tietosi
 
-Sivuston palvelin sijaitsee Suomessa. Paytrail Oyj käsittelee maksujen välittämiseksi tarvittavia tietoja. Tukichatin käsittelijä Mistral AI toimii EU-alueella.
+Sivuston palvelin sijaitsee Suomessa. Visma Payments Oy ja Paytrail Oyj käsittelevät kumpikin välittämiensä maksujen tietoja. Tukichatin käsittelijä Mistral AI toimii EU-alueella.
 
 Jos katsot sivustolle upotetun YouTube-videon, YouTube ja Google voivat käsitellä tietoja myös EU/ETA-alueen ulkopuolella omien tietosuojakäytäntöjensä mukaisesti.
 

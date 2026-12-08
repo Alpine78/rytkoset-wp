@@ -122,29 +122,27 @@ kassalla ennen maksamista.
 
 ## Maksutavat
 
-Maksut välittää Paytrail. Käytettävissä olevat maksutavat näkyvät kassalla.
+Käytettävissä olevat maksutavat näkyvät kassalla ja Visma Payn maksusivulla.
 Tilaus käsitellään, kun maksu on vastaanotettu tai vahvistettu.
 
 ## Maksupalvelutarjoaja
 
-Maksunvälityspalvelun toteuttajana ja maksupalveluntarjoajana toimii Paytrail
-Oyj (2122839-7) yhteistyössä suomalaisten pankkien ja luottolaitosten kanssa.
-Paytrail Oyj näkyy maksun saajana tiliotteella tai korttilaskulla ja välittää
-maksun kauppiaalle. Paytrail Oyj:llä on maksulaitoksen toimilupa.
-Reklamaatiotapauksissa pyydämme ottamaan ensisijaisesti yhteyttä tuotteen
-toimittajaan.
+Maksut välittää Visma Pay (Visma Payments Oy, Y-tunnus 2486559-4).
+Visma Payments Oy:llä on Finanssivalvonnan myöntämä maksulaitostoimilupa.
+Kassalta siirrytään Visma Payn maksusivulle. Tiliotteella tai
+korttilaskulla maksun saajana voi näkyä Visma Payments Oy.
 
-Paytrail Oyj, y-tunnus: 2122839-7
+Tilauksesta, toimituksesta ja hyvityksistä vastaa Rytkösten sukuseura ry.
+Jos sinulla on kysyttävää tilauksesta, ota ensisijaisesti yhteyttä
+verkkokauppaan.
 
-Innova 2
+Visma Payments Oy, Brahenkatu 4, 53100 Lappeenranta
 
-Lutakonaukio 7
+Sähköposti helpdesk@vismapay.com
 
-40100 Jyväskylä
+Puhelin 09 315 42 037
 
-Puhelin: 0207 181830
-
-[paytrail.com/kuluttaja/tietoa-maksamisesta](https://www.paytrail.com/kuluttaja/tietoa-maksamisesta)
+[Visma Payn ohje kuluttajille](https://www.vismapay.fi/tietoa-maksamisesta-kuluttajalle)
 
 ## Toimitus
 

@@ -152,7 +152,7 @@ käännös aikanaan kattaa nämä merkkijonot, moduuli voi jäädä paikalleen
 
 ## Huomio
 
-Paytrail on nykyinen kokeilujakson maksunvälittäjä (#530). Dev-kassalla on
+Paytrail otettiin käyttöön kokeilujaksolla (#530). Dev-kassalla on
 14.7.2026 varmennettu näkyviksi Paytrailin maksutaparyhmät sekä erillinen
 `Pankkisiirto, SEPA-maksu` -vaihtoehto. Maksujen, paluu-URL:ien, sähköpostien,
 tilasiirtymien ja tuotannon asetusten hyväksymistestaus tehdään
@@ -212,16 +212,27 @@ tai ostajatietoja.
 
 ### Tuotantoon siirtyminen
 
-- Avaa tuotantomaksut, kun devin testit on hyväksytty, yhdistyksen
-  Visma Pay -sopimus on voimassa ja tuotannon maksutavat on vahvistettu.
-  Käytä devissä hyväksyttyä lisäosaversiota, tuotannon omaa avainparia
-  ja tilausnumeron etuliitettä.
-- Päivitä julkaistut maksu- ja toimitusehdot, tietosuojaseloste ja
-  niiden versioidut kopiot sekä tukichatin Paytrail-maininta
-  (`inc/chat.php`) ja tarvittaessa chatin FAQ.
+- Kun devin maksutestit on hyväksytty ja yhdistyksen Visma Pay -sopimus
+  on voimassa, aktivoi Visma Connect ja hae tuotannon avainpari kauppiasportaalin
+  **Alikauppiaat**-sivulta. Käytä devissä hyväksyttyä lisäosaversiota ja
+  tuotannolle omaa tilausnumeron etuliitettä. Tallenna avaimet suoraan
+  tuotannon WooCommerce-asetuksiin.
+- Käytä julkaistujen [maksu- ja toimitusehtojen](maksu-ja-toimitusehdot.md)
+  ja [tietosuojaselosteen](tietosuoja.md) päivityksessä versionoituja
+  lähdekopioita. Julkaise tarkastusta varten **Maksutavat** ja
+  **Maksupalvelutarjoaja** sekä [Visman materiaalipankin](https://www.vismapay.fi/materiaalipankki)
+  banneri tai logot, jotka vastaavat kauppiastilille sovittuja maksutapoja.
+  Säilytä Paytrailin maksuehto niin kauan kuin Paytrail näkyy kassalla.
+- Varmista, että Visma on saanut tilitodistuksen. Kun kauppa on valmis
+  tarkastettavaksi, ilmoita siitä Visma Payn asiakaspalveluun osoitteeseen
+  helpdesk@vismapay.com tai puhelimitse 09 315 42 037. Visma avaa
+  tilitykset sekä kortti- ja mobiilimaksut tarkastuksen jälkeen.
+  Tarkista niiden tila portaalista ennen Paytrailin korvaamista.
+  Katso [Visman ohje tilitysten aktivointiin](https://community.visma.com/t5/Visma-Pay-kayttovinkit/Tilitysten-aktivointi/ta-p/477405).
 - Ota talteen kassan nykyiset asetukset ja tarkista avoimet
   Paytrail-maksut. Tee tuotannossa pieni vahvistusmaksu ja varmista tila
-  sekä hyvitys ennen kuin suljet Paytrailin uusilta maksuilta. Säilytä
+  sekä hyvitys ennen kuin suljet Paytrailin uusilta maksuilta. Päivitä
+  tietosuojaseloste ja tarkista tukichatin FAQ vaihdon yhteydessä. Säilytä
   vanhojen maksujen tilapäivitykset ja hyvityspääsy sekä pidä sopimus
   voimassa niin kauan kuin Paytrailia tarvitaan.
 - Jos vaihto pitää perua, palauta Paytrail kassalle ja sulje Visma Pay
