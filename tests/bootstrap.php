@@ -1731,14 +1731,17 @@ function wc_get_order( $order_id ) {
 }
 
 /**
- * Minimal wc_get_orders(): supports billing_email (case-insensitive), status and limit
- * against the rytkoset_test_orders registry. Enough for the #518 registration-time
- * membership order lookup.
+ * Minimal wc_get_orders() against the rytkoset_test_orders registry.
  */
 function wc_get_orders( $args = array() ) {
+	$args    = apply_filters( 'woocommerce_order_query_args', $args );
 	$matches = array();
 
 	foreach ( $GLOBALS['rytkoset_test_orders'] as $order ) {
+		if ( ! empty( $args['post__in'] ) && ! in_array( $order->get_id(), $args['post__in'], true ) ) {
+			continue;
+		}
+
 		if ( isset( $args['billing_email'] )
 			&& 0 !== strcasecmp( $order->get_billing_email(), (string) $args['billing_email'] ) ) {
 			continue;

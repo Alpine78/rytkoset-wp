@@ -312,6 +312,7 @@ final class EventFeedbackTest extends Rytkoset_Theme_Test_Case {
 			$GLOBALS['rytkoset_test_orders'][ $order_id ] = $order;
 		}
 
+		$GLOBALS['wpdb']->get_col_result = array_keys( $GLOBALS['rytkoset_test_orders'] );
 		$result = rytkoset_theme_get_event_feedback_recipients( 70 );
 
 		$emails = array_keys( $result['recipients'] );
@@ -381,6 +382,7 @@ final class EventFeedbackTest extends Rytkoset_Theme_Test_Case {
 			$GLOBALS['rytkoset_test_orders'][ $id ] = $order;
 		}
 
+		$GLOBALS['wpdb']->get_col_result = array_keys( $GLOBALS['rytkoset_test_orders'] );
 		$rows = rytkoset_theme_get_event_paid_participants( 72 );
 		$this->assertCount( 2, $rows );
 		$this->assertSame( 'Toinen Osallistuja', $rows[0]['name'] );

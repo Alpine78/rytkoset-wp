@@ -6,9 +6,9 @@
  * the paid order notification (inc/woocommerce-event-registration.php). Both emails are
  * sent from latency-sensitive paths (a public form POST and a WooCommerce order
  * status transition), so the counting here deliberately avoids
- * `rytkoset_theme_get_event_participants()`, which hydrates every supported-status
- * WooCommerce order (see #376). Free registrations are counted with a bounded
- * meta query and paid units with one indexed order-items query.
+ * `rytkoset_theme_get_event_participants()`, which loads order objects and builds
+ * full participant rows. Free registrations are counted with a bounded meta
+ * query and paid units with one indexed order-items query.
  *
  * @package Rytkoset_Theme
  */

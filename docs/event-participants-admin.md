@@ -200,6 +200,8 @@ Sivu ja CSV-vienti ovat näkyvissä käyttäjillä, joilla on `edit_others_event
 
 Toteutus on tiedostossa `wp-content/themes/rytkoset-theme/inc/event-participants-admin.php`.
 
+Osallistujalista, CSV-vienti ja tapahtumaviestintä rajaavat WooCommerce-tilausten haun tapahtuman tuotteeseen. Tilaustunnisteet haetaan tilausriveiltä tuotteen ja variaatioiden perusteella, minkä jälkeen WooCommerce hakee vastaavat tilaukset nykyisillä tilasuodattimilla. Haku toimii sekä HPOS- että perinteisellä tilaustallennuksella. Kaikki tapahtumat -valinnassa saman tuotteen tilaukset haetaan vain kerran sivupyynnössä.
+
 Pääfunktiot:
 
 - `rytkoset_theme_get_event_free_participants($event_id, $status_filter)` — hakee ilmaiset osallistujat ja normalisoi rivit
