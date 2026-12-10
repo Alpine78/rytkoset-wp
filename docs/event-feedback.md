@@ -31,7 +31,7 @@ Tapahtuman muokkausnäkymän **Palautekysely**-laatikossa:
 | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | Palautekyselyn tila                        | **Ei palautekyselyä** (oletus kaikille tapahtumille), **Lähetä käsin** tai **Lähetä automaattisesti**                                    |
 | Automaattinen lähetysaika                  | Pakollinen vain automaattitilassa. Ajan pitää olla tapahtumapäivän jälkeen — jos ei, tila tallennetaan hiljaisesti `Lähetä käsin`-arvoon |
-| Palautteen määräpäivä                      | Valinnainen. Tyhjänä kysely pysyy avoinna toistaiseksi                                                                                   |
+| Palautteen määräpäivä                      | Valinnainen. Tyhjänä kysely sulkeutuu 60 päivää tapahtuman jälkeen (#751) |
 | Johdantoteksti                             | Valinnainen, max 1000 merkkiä. Näytetään lomakkeella ja palautepyynnön viestin alussa                                                    |
 | Ilmoita järjestäjille uusista vastauksista | Valinnainen rasti, oletuksena pois. Ks. "Järjestäjäilmoitus" alla                                                                        |
 
@@ -48,11 +48,18 @@ tapahtumille).
 
 ## Julkinen lomake
 
+Salasanasuojatun tapahtuman palautelinkki pyytää tapahtuman salasanaa. Tapahtuman otsikko, paikka, johdanto ja palautelomake tulevat näkyviin vasta salasanan jälkeen.
+
+Pidä palautereitti `/palaute/*` kokonaisen sivun välimuistin ulkopuolella, jotta kävijät saavat omat kertakäyttöavaimensa. Reitti lähettää WordPressin välimuistin estävät vastausotsakkeet ja asettaa `DONOTCACHEPAGE`-vakion.
+
 Osoite on `/palaute/{tapahtuma-id}/`. Lomake on avoinna vain, kun:
 
 1. tapahtuman palautekyselyn tila ei ole **Ei palautekyselyä**,
 2. tapahtumapäivä on ohi, ja
-3. mahdollista määräpäivää ei ole ohitettu.
+3. määräpäivää ei ole ohitettu. Ilman omaa määräpäivää kysely sulkeutuu
+   oletuksena 60 päivää tapahtumapäivän jälkeen (#751, suodatin
+   `rytkoset_theme_event_feedback_default_open_days`; arvo 0 pitää kyselyn
+   avoinna toistaiseksi).
 
 Muulloin sivu näyttää selkeän tilaviestin lomakkeen sijaan. Linkki toimii
 riippumatta siitä, onko palautepyyntöä vielä lähetetty — jaettu linkki
@@ -97,10 +104,18 @@ erillistä ylläpitoa.
 
 Turvallisuus: honeypot-kenttä tarkistetaan ennen noncea, nonce vaaditaan,
 ja jokainen renderöity lomake saa anonyymin kertakäyttöisen lähetysavaimen.
-Palvelin varaa avaimen atomisesti ennen palautteen tallennusta, joten kaksi
+Avain on allekirjoitettu (#751): 16 satunnaismerkkiä ja `wp_hash()`-allekirjoitus
+tapahtuman ID:stä, satunnaisosasta ja UTC-päivästä. Palvelin hyväksyy vain tälle
+tapahtumalle enintään kaksi vuorokautta sitten renderöidyn lomakkeen avaimen,
+joten keksityillä avaimilla ei voi tallentaa vastauksia eikä kasvattaa
+optiotaulua. Palvelin varaa avaimen atomisesti (`INSERT IGNORE`, sillä
+`add_option()` ei ole atominen) ennen palautteen tallennusta, joten kaksi
 rinnakkaista POST-pyyntöä samalla avaimella tuottavat vain yhden vastauksen ja
 mahdollisen järjestäjäilmoituksen. Varausmerkintä ei sisällä vastaussisältöä tai
-kävijän tunnistetta, ja WP-Cron poistaa sen kahden vuorokauden kuluttua.
+kävijän tunnistetta. Se vanhenee neljässä vuorokaudessa (pidempään kuin avain
+on voimassa), ja yksi päivittäinen WP-Cron-ajo
+(`rytkoset_cleanup_event_feedback_submissions`) poistaa vanhentuneet merkinnät.
+Ennen #751:tä ajastetut merkintäkohtaiset siivoukset suoritetaan yhä loppuun.
 JavaScript lukitsee lisäksi lähetyspainikkeen ensimmäisen hyväksytyn
 submit-tapahtuman jälkeen, vaihtaa tekstiksi **Lähetetään…** ja ilmoittaa tilan
 ruudunlukijalle; palvelinpuolen suoja toimii myös ilman JavaScriptiä. Lomakkeella
@@ -139,6 +154,18 @@ osoitelistaa: yksi kenttä hallitsee kaikkia tapahtuman järjestäjäilmoituksia
 - Ei kuristusta per tapahtuma — jokainen läpäissyt lähetys (honeypot + nonce +
   IP-rajoitin jo suodattaneet) lähettää oman viestinsä. Julkisen lomakkeen
   oma IP-rajoitin (5/10 min) on ainoa yläraja tälle.
+
+**Ilmoitusten katto (#751):** yksi tapahtuma lähettää enintään 10
+järjestäjäilmoitusta vuorokaudessa (suodatin
+`rytkoset_theme_event_feedback_notification_daily_limit`). Katon ylittävät
+vastaukset tallentuvat normaalisti ja näkyvät `Tapahtumat > Palaute` -sivulla;
+vain sähköposti jää lähtemättä, jotta lähetystulva ei kuluta jaettua
+sähköpostikiintiötä. Kiintiöpaikka varataan atomisesti tietokantalukon alla.
+
+**Kutsu ei lähde suljettuun kyselyyn (#751):** automaattinen jonotus ja
+**Lisää palautepyyntö jonoon** -painike ohittavat tapahtuman, jonka kyselyn
+määräpäivä (oma tai 60 päivän oletus) on jo ohi. Jos automaattinen lähetysaika
+on yli 60 päivää tapahtuman jälkeen, aseta kyselylle myöhäisempi määräpäivä. Oletusaika koskee myös aiemmin julkaistuja tapahtumia, joilla ei ole omaa määräpäivää.
 
 ## Anonyymi vastaus
 
@@ -281,7 +308,7 @@ Pääfunktiot:
 - `rytkoset_theme_get_event_feedback_error_message($error_code)` — virhekoodin käyttäjälle näkyvä viesti
 - `rytkoset_theme_get_event_feedback_document_title()` — sivun `<title>`; asetetaan sekä WordPressin `document_title_parts`- että Rank Mathin `rank_math/frontend/title`-suotimeen, koska reitillä ei ole kyselyobjektia ja otsikko jäi muuten tyhjäksi (WCAG 2.4.2)
 - `rytkoset_theme_handle_event_feedback_submission($event_id)` — validointi, sanitointi, tallennus, PRG-uudelleenohjaus
-- `rytkoset_theme_create_event_feedback_submission_token()` / `..._claim_event_feedback_submission()` / `..._cleanup_event_feedback_submission()` — yhden renderöidyn lomakkeen kertakäyttöinen, atomisesti varattava lähetysavain ja sen ajastettu siivous
+- `rytkoset_theme_create_event_feedback_submission_token($event_id)` / `..._event_feedback_submission_token_is_valid()` / `..._claim_event_feedback_submission()` / `..._cleanup_expired_event_feedback_claims()` — yhden renderöidyn lomakkeen allekirjoitettu kertakäyttöinen lähetysavain, sen atominen varaus ja päivittäinen siivous (#751)
 - `rytkoset_theme_event_feedback_notifies_organizers($event_id)` / `..._send_event_feedback_organizer_notification()` — järjestäjäilmoituksen opt-in ja lähetys, kutsutaan onnistuneen tallennuksen jälkeen ennen uudelleenohjausta
 - `rytkoset_theme_get_event_feedback_recipients($event_id)` — käyttää `rytkoset_theme_get_event_participants()` + `rytkoset_theme_filter_active_event_participants()` + `rytkoset_theme_get_event_messaging_recipients()` (kaikki `event-participants-admin.php`/`event-participants-messaging.php`), lisää osallistujarivien kokonaismäärän esikatselua varten
 - `rytkoset_theme_render_event_feedback_queue_section($event_id)` / `..._send_event_feedback_request()` — käsin-jonotuksen osio ja `admin_post`-handleri

@@ -1078,7 +1078,7 @@ function rytkoset_theme_get_event_registration_redirect_url( $event_id, $status,
 function rytkoset_theme_event_can_show_free_registration_form( $event_id ) {
 	$event_id = absint( $event_id );
 
-	if ( $event_id <= 0 || 'rytkoset_event' !== get_post_type( $event_id ) ) {
+	if ( $event_id <= 0 || 'rytkoset_event' !== get_post_type( $event_id ) || post_password_required( $event_id ) ) {
 		return false;
 	}
 
@@ -1500,6 +1500,159 @@ function rytkoset_theme_event_registration_is_rate_limited() {
 }
 
 /**
+ * Returns the maximum lengths of the public registration form's text fields (#751).
+ *
+ * @return array{name:int,diet:int,notes:int}
+ */
+function rytkoset_theme_get_event_registration_field_max_lengths() {
+	/**
+	 * Filters the maximum lengths of the public registration form's text fields.
+	 *
+	 * @param array{name:int,diet:int,notes:int} $lengths Field => maximum characters.
+	 */
+	$lengths = apply_filters(
+		'rytkoset_theme_event_registration_field_max_lengths',
+		array(
+			'name'  => 100,
+			'diet'  => 1000,
+			'notes' => 1000,
+		)
+	);
+
+	return array(
+		'name'  => max( 1, absint( $lengths['name'] ?? 100 ) ),
+		'diet'  => max( 1, absint( $lengths['diet'] ?? 1000 ) ),
+		'notes' => max( 1, absint( $lengths['notes'] ?? 1000 ) ),
+	);
+}
+
+/**
+ * Returns true when a participant name looks like a link (#751).
+ *
+ * The receipt starts with "Hei <nimi>," and is sent from the association's address,
+ * so a name carrying a URL would turn the form into a spam relay.
+ *
+ * @param string $name Sanitized participant name.
+ * @return bool
+ */
+function rytkoset_theme_event_registration_name_looks_like_link( $name ) {
+	return 1 === preg_match( '#(://|www\.|\b[a-z0-9-]+\.(?:[a-z]{2,})(?:/|$|\s))#i', (string) $name );
+}
+
+/**
+ * Returns the per-event submission cap of the public registration form (#751).
+ *
+ * @param int $event_id Event post ID.
+ * @return array{limit:int,window:int} Submissions allowed per window in seconds.
+ */
+function rytkoset_theme_get_event_registration_event_rate_limit( $event_id ) {
+	/**
+	 * Filters the per-event cap of public registration submissions.
+	 *
+	 * @param array{limit:int,window:int} $cap      Default 30 submissions per hour.
+	 * @param int                         $event_id Event post ID.
+	 */
+	$cap = apply_filters(
+		'rytkoset_theme_event_registration_event_rate_limit',
+		array(
+			'limit'  => 30,
+			'window' => HOUR_IN_SECONDS,
+		),
+		absint( $event_id )
+	);
+
+	return array(
+		'limit'  => absint( $cap['limit'] ?? 30 ),
+		'window' => absint( $cap['window'] ?? HOUR_IN_SECONDS ),
+	);
+}
+
+/**
+ * Reserves one slot of a rolling quota under a short database lock (#751).
+ *
+ * The read, check and write of the quota run while holding a lock row taken with
+ * `INSERT IGNORE` (the same lock helper as the messaging queue, #747), so parallel
+ * requests cannot read the same count and overwrite each other's increments.
+ * When the lock cannot be obtained within a short wait the reservation fails
+ * closed: during a burst it is safer to refuse than to exceed the cap.
+ *
+ * @param string $name   Quota name; used for the lock and the transient key.
+ * @param int    $limit  Slots allowed per window.
+ * @param int    $window Window length in seconds.
+ * @return bool True when a slot was reserved.
+ */
+function rytkoset_theme_reserve_rolling_quota( $name, $limit, $window ) {
+	$name   = sanitize_key( (string) $name );
+	$limit  = absint( $limit );
+	$window = absint( $window );
+
+	if ( '' === $name || $limit <= 0 || $window <= 0 || ! function_exists( 'rytkoset_theme_acquire_event_messaging_lock' ) ) {
+		return false;
+	}
+
+	$lock = 'quota_' . $name;
+
+	for ( $attempt = 0; ! rytkoset_theme_acquire_event_messaging_lock( $lock, 10 ); $attempt++ ) {
+		if ( $attempt >= 20 ) {
+			return false;
+		}
+
+		usleep( 100000 );
+	}
+
+	try {
+		$key = 'rytkoset_quota_' . $name;
+		$now = time();
+
+		// Read the stored value, not this request's cached copy.
+		wp_cache_delete( '_transient_' . $key, 'options' );
+		wp_cache_delete( '_transient_timeout_' . $key, 'options' );
+
+		$hits = get_transient( $key );
+		$hits = is_array( $hits )
+			? array_values(
+				array_filter(
+					array_map( 'absint', $hits ),
+					static function ( $timestamp ) use ( $now, $window ) {
+						return ( $now - $timestamp ) < $window;
+					}
+				)
+			)
+			: array();
+
+		if ( count( $hits ) >= $limit ) {
+			return false;
+		}
+
+		$hits[] = $now;
+
+		return set_transient( $key, $hits, $window );
+	} finally {
+		rytkoset_theme_release_event_messaging_lock( $lock );
+	}
+}
+
+/**
+ * Whether an event has reached its public submission cap (#751).
+ *
+ * Complements the per-IP limit, which IP rotation can bypass: no matter how many
+ * addresses are used, one event accepts at most the capped number of submissions
+ * per window. Records the attempt when not limited.
+ *
+ * @param int $event_id Event post ID.
+ * @return bool True when the submission should be blocked.
+ */
+function rytkoset_theme_event_registration_event_is_rate_limited( $event_id ) {
+	$cap = rytkoset_theme_get_event_registration_event_rate_limit( $event_id );
+
+	if ( $cap['limit'] <= 0 || $cap['window'] <= 0 ) {
+		return false;
+	}
+
+	return ! rytkoset_theme_reserve_rolling_quota( 'evt_reg_' . absint( $event_id ), $cap['limit'], $cap['window'] );
+}
+
+/**
  * Redirects back to the event page with a frontend registration error.
  *
  * @param int    $event_id Event post ID.
@@ -1563,18 +1716,35 @@ function rytkoset_theme_handle_event_registration_submission() {
 		rytkoset_theme_handle_event_registration_error( $event_id, 'missing_name' );
 	}
 
+	$max_lengths = rytkoset_theme_get_event_registration_field_max_lengths();
+	// Browsers can submit a line break as CRLF even though maxlength counts it once.
+	$diet  = str_replace( "\r\n", "\n", $diet );
+	$notes = str_replace( "\r\n", "\n", $notes );
+
+	if ( mb_strlen( $name ) > $max_lengths['name'] ) {
+		rytkoset_theme_handle_event_registration_error( $event_id, 'name_too_long' );
+	}
+
+	if ( rytkoset_theme_event_registration_name_looks_like_link( $name ) ) {
+		rytkoset_theme_handle_event_registration_error( $event_id, 'invalid_name' );
+	}
+
 	if ( '' === $email || ! is_email( $email ) ) {
 		rytkoset_theme_handle_event_registration_error( $event_id, 'invalid_email' );
+	}
+
+	if ( mb_strlen( $diet ) > $max_lengths['diet'] ) {
+		rytkoset_theme_handle_event_registration_error( $event_id, 'diet_too_long' );
+	}
+
+	if ( mb_strlen( $notes ) > $max_lengths['notes'] ) {
+		rytkoset_theme_handle_event_registration_error( $event_id, 'notes_too_long' );
 	}
 
 	$gdpr_consent = isset( $_POST['registration_gdpr_consent'] ) && '1' === wp_unslash( $_POST['registration_gdpr_consent'] ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Exact allowlisted comparison.
 
 	if ( ! $gdpr_consent ) {
 		rytkoset_theme_handle_event_registration_error( $event_id, 'missing_consent' );
-	}
-
-	if ( rytkoset_theme_event_has_active_registration_for_email( $event_id, $email ) ) {
-		rytkoset_theme_handle_event_registration_error( $event_id, 'already_registered' );
 	}
 
 	$choice_value = '';
@@ -1603,6 +1773,18 @@ function rytkoset_theme_handle_event_registration_submission() {
 	$additional_emails     = rytkoset_theme_validate_event_additional_emails( $raw_additional_emails, $email, $event_id, $quantity );
 	if ( is_wp_error( $additional_emails ) ) {
 		rytkoset_theme_handle_event_registration_error( $event_id, $additional_emails->get_error_code() );
+	}
+
+	// Reserved only after every validation passed, right before saving, so rejected
+	// requests cannot use up the event's allowance (#751).
+	if ( rytkoset_theme_event_registration_event_is_rate_limited( $event_id ) ) {
+		rytkoset_theme_handle_event_registration_error( $event_id, 'event_rate_limited' );
+	}
+
+	// Apply the same validation, quota and public response to a repeated submission.
+	if ( rytkoset_theme_event_has_active_registration_for_email( $event_id, $email ) ) {
+		wp_safe_redirect( rytkoset_theme_get_event_registration_redirect_url( $event_id, 'success' ) );
+		exit;
 	}
 
 	// Confirmed immediately on successful submission (#666): most registrations
@@ -1683,8 +1865,11 @@ add_action( 'admin_post_nopriv_rytkoset_submit_event_registration', 'rytkoset_th
 function rytkoset_theme_get_event_registration_error_field( $error_code ) {
 	$map = array(
 		'missing_name'               => 'name',
+		'name_too_long'              => 'name',
+		'invalid_name'               => 'name',
+		'diet_too_long'              => 'diet',
+		'notes_too_long'             => 'notes',
 		'invalid_email'              => 'email',
-		'already_registered'         => 'email',
 		'missing_consent'            => 'gdpr',
 		'invalid_choice'             => 'choice',
 		'invalid_additional_email'   => 'additional-emails',
@@ -1742,13 +1927,17 @@ function rytkoset_theme_get_event_registration_feedback() {
 	// phpcs:enable WordPress.Security.NonceVerification.Recommended
 	$messages = array(
 		'missing_name'               => __( 'Tarkista ilmoittautumisen tiedot. Nimi on pakollinen.', 'rytkoset-theme' ),
+		'name_too_long'              => __( 'Tarkista ilmoittautumisen tiedot. Nimi on liian pitkä.', 'rytkoset-theme' ),
+		'invalid_name'               => __( 'Tarkista ilmoittautumisen tiedot. Nimi ei voi sisältää verkko-osoitetta.', 'rytkoset-theme' ),
+		'diet_too_long'              => __( 'Ruokarajoitteet tai allergiat -kentän teksti on liian pitkä. Lyhennä tekstiä ja yritä uudelleen.', 'rytkoset-theme' ),
+		'notes_too_long'             => __( 'Lisätieto-kentän teksti on liian pitkä. Lyhennä tekstiä ja yritä uudelleen.', 'rytkoset-theme' ),
 		'invalid_email'              => __( 'Tarkista ilmoittautumisen tiedot. Sähköpostiosoite ei ole kelvollinen.', 'rytkoset-theme' ),
 		'missing_consent'            => __( 'Hyväksy tietosuojakäytäntö ennen lomakkeen lähettämistä.', 'rytkoset-theme' ),
-		'already_registered'         => __( 'Tällä sähköpostiosoitteella on jo aktiivinen ilmoittautuminen tähän tapahtumaan.', 'rytkoset-theme' ),
 		'invalid_choice'             => __( 'Valitse vaihtoehto.', 'rytkoset-theme' ),
 		'invalid_additional_email'   => __( 'Tarkista muiden osallistujien sähköpostiosoitteet. Anna yksi kelvollinen osoite per rivi.', 'rytkoset-theme' ),
 		'too_many_additional_emails' => __( 'Muiden osallistujien sähköpostiosoitteita on liikaa. Tarkista henkilömäärä ja kentän enimmäismäärä.', 'rytkoset-theme' ),
 		'rate_limited'               => __( 'Liian monta ilmoittautumisyritystä lyhyessä ajassa. Odota hetki ja yritä uudelleen.', 'rytkoset-theme' ),
+		'event_rate_limited'         => __( 'Tapahtumaan on juuri nyt paljon ilmoittautujia. Yritä myöhemmin uudelleen tai ota yhteyttä järjestäjään.', 'rytkoset-theme' ),
 	);
 
 	return array(
@@ -1780,7 +1969,7 @@ function rytkoset_theme_render_event_registration_confirmation( $event_id ) {
 		</h2>
 		<div class="event-registration__confirmation">
 			<p class="event-registration__confirmation-lead">
-				<?php esc_html_e( 'Ilmoittautumisesi on vastaanotettu. Otamme tarvittaessa yhteyttä sähköpostitse.', 'rytkoset-theme' ); ?>
+				<?php esc_html_e( 'Otamme tarvittaessa yhteyttä sähköpostitse. Jos haluat muuttaa ilmoittautumisen tietoja, ota yhteyttä tapahtuman järjestäjään.', 'rytkoset-theme' ); ?>
 			</p>
 			<dl class="event-registration__confirmation-details">
 				<?php if ( '' !== $title ) : ?>
@@ -1843,11 +2032,14 @@ function rytkoset_theme_render_free_event_registration_form( $event_id ) {
 	$email_invalid    = 'email' === $invalid_field ? $invalid_attrs : '';
 	$gdpr_invalid     = 'gdpr' === $invalid_field ? $invalid_attrs : '';
 	$choice_invalid   = 'choice' === $invalid_field ? $invalid_attrs : '';
+	$diet_invalid     = 'diet' === $invalid_field ? $invalid_attrs : '';
+	$notes_invalid    = 'notes' === $invalid_field ? $invalid_attrs : '';
 	$has_choice       = rytkoset_theme_event_has_choice_field( $event_id );
 	$choice_options   = $has_choice ? rytkoset_theme_get_event_choice_options( $event_id ) : array();
 	$choice_label     = rytkoset_theme_get_event_choice_field_label( $event_id );
 	$collect_quantity = rytkoset_theme_event_collects_quantity( $event_id );
 	$collect_diet     = rytkoset_theme_event_collects_diet( $event_id );
+	$max_lengths      = rytkoset_theme_get_event_registration_field_max_lengths();
 	$quantity_label   = rytkoset_theme_get_event_quantity_field_label( $event_id );
 	$max_quantity     = rytkoset_theme_get_event_registration_max_quantity();
 	?>
@@ -1876,7 +2068,7 @@ function rytkoset_theme_render_free_event_registration_form( $event_id ) {
 					<?php esc_html_e( 'Osallistujan nimi', 'rytkoset-theme' ); ?>
 					<span aria-hidden="true">*</span>
 				</label>
-				<input id="<?php echo esc_attr( $form_id . '-name' ); ?>" name="registration_name" type="text" autocomplete="name" required aria-required="true"<?php echo $name_invalid; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?> />
+				<input id="<?php echo esc_attr( $form_id . '-name' ); ?>" name="registration_name" type="text" autocomplete="name" maxlength="<?php echo esc_attr( (string) $max_lengths['name'] ); ?>" required aria-required="true"<?php echo $name_invalid; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?> />
 			</div>
 
 			<div class="event-registration__field">
@@ -1939,7 +2131,7 @@ function rytkoset_theme_render_free_event_registration_form( $event_id ) {
 					<label for="<?php echo esc_attr( $form_id . '-diet' ); ?>">
 						<?php esc_html_e( 'Ruokarajoitteet tai allergiat', 'rytkoset-theme' ); ?>
 					</label>
-					<textarea id="<?php echo esc_attr( $form_id . '-diet' ); ?>" name="registration_diet" rows="3"></textarea>
+					<textarea id="<?php echo esc_attr( $form_id . '-diet' ); ?>" name="registration_diet" rows="3" maxlength="<?php echo esc_attr( (string) $max_lengths['diet'] ); ?>"<?php echo $diet_invalid; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>></textarea>
 				</div>
 			<?php endif; ?>
 
@@ -1947,7 +2139,7 @@ function rytkoset_theme_render_free_event_registration_form( $event_id ) {
 				<label for="<?php echo esc_attr( $form_id . '-notes' ); ?>">
 					<?php esc_html_e( 'Lisätieto', 'rytkoset-theme' ); ?>
 				</label>
-				<textarea id="<?php echo esc_attr( $form_id . '-notes' ); ?>" name="registration_notes" rows="4"></textarea>
+				<textarea id="<?php echo esc_attr( $form_id . '-notes' ); ?>" name="registration_notes" rows="4" maxlength="<?php echo esc_attr( (string) $max_lengths['notes'] ); ?>"<?php echo $notes_invalid; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>></textarea>
 			</div>
 
 			<div class="event-registration__gdpr">

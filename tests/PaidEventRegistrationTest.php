@@ -18,6 +18,48 @@ final class PaidEventRegistrationTest extends Rytkoset_Theme_Test_Case {
 		return new WC_Product( array() );
 	}
 
+	public function test_order_pay_is_blocked_after_the_registration_deadline(): void {
+		$GLOBALS['rytkoset_test_now'] = '2026-08-10 12:00:00';
+
+		$open   = new WC_Product( array( '_rytkoset_registration_mode' => 'tampere_2026', '_rytkoset_registration_deadline' => '2026-08-10' ), 0, 'publish', 'Avoin tapahtuma' );
+		$closed = new WC_Product( array( '_rytkoset_registration_mode' => 'tampere_2026', '_rytkoset_registration_deadline' => '2026-08-09' ), 0, 'publish', 'Sukujuhla' );
+
+		$this->assertTrue( rytkoset_theme_block_paid_event_order_pay_after_deadline( true, $open ) );
+		$this->assertFalse( rytkoset_theme_block_paid_event_order_pay_after_deadline( true, $closed ) );
+		// Other products and an already failed stock verdict are left alone.
+		$this->assertTrue( rytkoset_theme_block_paid_event_order_pay_after_deadline( true, $this->plain_product() ) );
+		$this->assertFalse( rytkoset_theme_block_paid_event_order_pay_after_deadline( false, $open ) );
+
+		$order                       = new WC_Order();
+		$order->checkout_payment_url = 'https://rytkoset.test/kassa/maksa/55/?key=wc_order_x';
+		$order->items[]              = new Rytkoset_Test_Order_Item( $closed, 'Sukujuhla', 1 );
+
+		try {
+			rytkoset_theme_block_paid_event_pay_action_after_deadline( $order );
+			$this->fail( 'Expected the pay action to stop with a redirect.' );
+		} catch ( Rytkoset_Test_Redirect_Exception $redirect ) {
+			$this->assertSame( 'https://rytkoset.test/kassa/maksa/55/?key=wc_order_x', $redirect->location );
+		}
+
+		$this->assertTrue( wc_has_notice( 'Ilmoittautuminen (Sukujuhla) on päättynyt, joten tilausta ei voi enää maksaa. Ota tarvittaessa yhteyttä seuraan.', 'error' ) );
+
+		// The Store API pay-for-order route validates a pending order before payment.
+		$order->status = 'pending';
+		$errors        = new WP_Error();
+		do_action( 'woocommerce_checkout_validate_order_before_payment', $order, $errors );
+		$this->assertSame( array( 'rytkoset_paid_event_deadline_passed' ), $errors->get_error_codes() );
+		$this->assertStringContainsString( 'Ilmoittautuminen (Sukujuhla) on päättynyt', $errors->get_error_message() );
+
+		// An order whose event is still open passes through.
+		$open_order          = new WC_Order();
+		$open_order->items[] = new Rytkoset_Test_Order_Item( $open, 'Avoin tapahtuma', 1 );
+		rytkoset_theme_block_paid_event_pay_action_after_deadline( $open_order );
+
+		$open_errors = new WP_Error();
+		do_action( 'woocommerce_checkout_validate_order_before_payment', $open_order, $open_errors );
+		$this->assertSame( array(), $open_errors->get_error_codes() );
+	}
+
 	public function test_legacy_sku_and_parent_mode_remain_supported(): void {
 		$sku_product = new WC_Product( array( '_sku' => 'tampere-2026-osallistumismaksu' ) );
 		$parent      = rytkoset_test_register_product( 81, 'publish', 'Legacy event', array( '_rytkoset_registration_mode' => 'tampere_2026' ) );
