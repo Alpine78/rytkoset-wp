@@ -7,6 +7,7 @@ Kaikki merkittävät muutokset tähän projektiin kirjataan tähän tiedostoon.
 ## [Unreleased]
 
 ### Changed
+- #762: lisätty maksu- ja toimitusehtojen lähdetekstiin Visma Payn pyytämä kappale verkkokaupan vastuusta ja reklamaatioista sekä tarkennettu kassalla näkyvien maksutapojen ja maksun vahvistamisen kuvausta.
 - #762: valmisteltu Visma Payn tuotantovaihdon maksu- ja toimitusehdot, tietosuojaseloste ja WooCommerce-ohje. Ohje kattaa maksutapabannerin, tilitodistuksen ja tilitysten aktivointia edeltävän kauppatarkastuksen. Tukichatti käyttää maksunvälittäjän nimen lähteenä julkaistuja maksuehtoja.
 - `CLAUDE.md` kirjoitettu uudelleen englanniksi alle 10 000 tavun ympäristö-, testi-, moduulikartta- ja invarianttiohjeeksi; poistettu täytevälilyönnit, tehtävähistoria ja rikkinäinen merkistö. Aiheohjeisiin täydennetty vain puuttuva pysyvä tieto (mm. huoltosivun bootstrap, assettien lataus, uudelleenohjaukset, media, digilehdet, hallinta, Oma tili ja kassapyynnön istuntosuoja). `AGENTS.md` ohjaa toteutusmuistiinpanot aihekohtaiseen `docs/`-ohjeeseen, changelogiin tai PR-kuvaukseen ja rajaa `CLAUDE.md`:n päivitykset pysyviin ympäristö-, työkalu- ja arkkitehtuurimuutoksiin. Ei koodimuutoksia.
 
