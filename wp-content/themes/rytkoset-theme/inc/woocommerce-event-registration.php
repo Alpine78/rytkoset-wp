@@ -495,6 +495,112 @@ function rytkoset_theme_filter_paid_event_product_purchasability( $is_purchasabl
 add_filter( 'woocommerce_is_purchasable', 'rytkoset_theme_filter_paid_event_product_purchasability', 10, 2 );
 
 /**
+ * Blocks paying an existing order for a paid event after its registration deadline (#751).
+ *
+ * WooCommerce checks only stock on the order-pay page, both in the classic page and
+ * in the Store API, so a `pending` or `failed` order created before the deadline could
+ * otherwise be paid after it. Capacity is not rechecked here: the order's own seats
+ * may already be counted.
+ *
+ * @param bool            $in_stock Current stock verdict.
+ * @param WC_Product|null $product  Order item product.
+ * @return bool
+ */
+function rytkoset_theme_block_paid_event_order_pay_after_deadline( $in_stock, $product ) {
+	if ( ! $in_stock || ! rytkoset_theme_is_paid_event_registration_product( $product ) ) {
+		return $in_stock;
+	}
+
+	return ! rytkoset_theme_is_paid_event_registration_deadline_passed( $product );
+}
+add_filter( 'woocommerce_pay_order_product_in_stock', 'rytkoset_theme_block_paid_event_order_pay_after_deadline', 10, 2 );
+
+/**
+ * Returns the paid event products of an order whose registration deadline has passed (#751).
+ *
+ * @param WC_Order|mixed $order Order object.
+ * @return WC_Product[]
+ */
+function rytkoset_theme_get_order_paid_event_products_past_deadline( $order ) {
+	if ( ! $order instanceof WC_Order ) {
+		return array();
+	}
+
+	$expired = array();
+
+	foreach ( $order->get_items() as $item ) {
+		$product = is_object( $item ) && method_exists( $item, 'get_product' ) ? $item->get_product() : null;
+
+		if ( rytkoset_theme_is_paid_event_registration_product( $product ) && rytkoset_theme_is_paid_event_registration_deadline_passed( $product ) ) {
+			$expired[] = $product;
+		}
+	}
+
+	return $expired;
+}
+
+/**
+ * Returns the Finnish message shown when an order can no longer be paid (#751).
+ *
+ * @param WC_Product $product Paid event product whose deadline passed.
+ * @return string
+ */
+function rytkoset_theme_get_paid_event_pay_deadline_message( $product ) {
+	return sprintf(
+		/* translators: %s: product name. */
+		__( 'Ilmoittautuminen (%s) on päättynyt, joten tilausta ei voi enää maksaa. Ota tarvittaessa yhteyttä seuraan.', 'rytkoset-theme' ),
+		$product->get_name()
+	);
+}
+
+/**
+ * Stops the classic order-pay form submission after a paid event's deadline (#751).
+ *
+ * The stock filter above is skipped by WooCommerce when the order's stock was already
+ * reduced, so the submission itself is checked too, with a Finnish explanation.
+ *
+ * @param WC_Order $order Order being paid.
+ * @return void
+ */
+function rytkoset_theme_block_paid_event_pay_action_after_deadline( $order ) {
+	$expired = rytkoset_theme_get_order_paid_event_products_past_deadline( $order );
+
+	if ( empty( $expired ) ) {
+		return;
+	}
+
+	wc_add_notice( rytkoset_theme_get_paid_event_pay_deadline_message( $expired[0] ), 'error' );
+	wp_safe_redirect( $order->get_checkout_payment_url() );
+	exit;
+}
+add_action( 'woocommerce_before_pay_action', 'rytkoset_theme_block_paid_event_pay_action_after_deadline' );
+
+/**
+ * Rejects a Store API payment of an existing order after a paid event's deadline (#751).
+ *
+ * The Store API pay-for-order route (`/wc/store/v1/checkout/{id}`) neither fires
+ * `woocommerce_before_pay_action` nor checks stock for pending orders, but it runs
+ * this validation before payment. New checkouts pass it too; for them the cart
+ * purchasability check has already applied the same deadline.
+ *
+ * @param WC_Order|mixed $order  Order about to be paid.
+ * @param WP_Error|mixed $errors Validation errors collected by WooCommerce.
+ * @return void
+ */
+function rytkoset_theme_validate_paid_event_order_before_payment( $order, $errors ) {
+	if ( ! $errors instanceof WP_Error ) {
+		return;
+	}
+
+	foreach ( rytkoset_theme_get_order_paid_event_products_past_deadline( $order ) as $product ) {
+		$errors->add( 'rytkoset_paid_event_deadline_passed', rytkoset_theme_get_paid_event_pay_deadline_message( $product ) );
+
+		return;
+	}
+}
+add_action( 'woocommerce_checkout_validate_order_before_payment', 'rytkoset_theme_validate_paid_event_order_before_payment', 10, 2 );
+
+/**
  * Filters availability text for the paid event registration product.
  *
  * @param string          $availability Availability text.

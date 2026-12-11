@@ -161,6 +161,68 @@ function rytkoset_theme_get_event_feedback_deadline_raw( $event_id ) {
 }
 
 /**
+ * Returns how many days after the event an open-ended survey stays open (#751).
+ *
+ * @return int Days; 0 keeps a survey without a stored deadline open indefinitely.
+ */
+function rytkoset_theme_get_event_feedback_default_open_days() {
+	/**
+	 * Filters the days a feedback survey without its own deadline stays open after the event.
+	 *
+	 * @param int $days Days after the event date. Default 60.
+	 */
+	return max( 0, (int) apply_filters( 'rytkoset_theme_event_feedback_default_open_days', 60 ) );
+}
+
+/**
+ * Returns the deadline that actually closes the survey (#751).
+ *
+ * The stored deadline wins. Without one, the survey closes the default number of days
+ * after the event date, so a forgotten survey is not open to automated submissions forever.
+ *
+ * @param int $event_id Event post ID.
+ * @return string Y-m-d, or an empty string when the survey has no closing date.
+ */
+function rytkoset_theme_get_event_feedback_effective_deadline( $event_id ) {
+	$deadline = rytkoset_theme_get_event_feedback_deadline_raw( $event_id );
+
+	if ( '' !== $deadline ) {
+		return $deadline;
+	}
+
+	$days       = rytkoset_theme_get_event_feedback_default_open_days();
+	$event_date = rytkoset_theme_normalize_event_registration_deadline_date( (string) rytkoset_theme_get_event_date_raw( absint( $event_id ) ) );
+
+	if ( $days <= 0 || '' === $event_date ) {
+		return '';
+	}
+
+	$date = DateTimeImmutable::createFromFormat( '!Y-m-d', $event_date, wp_timezone() );
+
+	return $date instanceof DateTimeImmutable ? $date->modify( '+' . $days . ' days' )->format( 'Y-m-d' ) : '';
+}
+
+/**
+ * Returns true when the survey's effective deadline has passed at a given time (#751).
+ *
+ * @param int      $event_id            Event post ID.
+ * @param int|null $reference_timestamp Unix timestamp; defaults to now.
+ * @return bool
+ */
+function rytkoset_theme_event_feedback_deadline_has_passed( $event_id, $reference_timestamp = null ) {
+	$deadline = rytkoset_theme_get_event_feedback_effective_deadline( $event_id );
+	$cutoff   = '' === $deadline ? null : rytkoset_theme_get_registration_deadline_cutoff_from_date( $deadline );
+
+	if ( ! $cutoff instanceof DateTimeImmutable ) {
+		return false;
+	}
+
+	$reference_timestamp = null === $reference_timestamp ? current_datetime()->getTimestamp() : (int) $reference_timestamp;
+
+	return $reference_timestamp >= $cutoff->getTimestamp();
+}
+
+/**
  * Returns an event's feedback survey introduction text.
  *
  * @param int $event_id Event post ID.
@@ -233,8 +295,9 @@ function rytkoset_theme_event_feedback_notifies_organizers( $event_id ) {
 /**
  * Checks whether the feedback survey is currently open to the public.
  *
- * Open = mode is not 'disabled' AND the event date has passed AND (no
- * deadline, or the deadline has not passed). Deliberately independent of
+ * Open = mode is not 'disabled' AND the event date has passed AND the effective
+ * deadline has not passed. Without a stored deadline the survey closes a default
+ * number of days after the event (#751). Deliberately independent of
  * `queued_at`: a shared link works even before any request email was sent.
  *
  * @param int $event_id Event post ID.
@@ -243,7 +306,7 @@ function rytkoset_theme_event_feedback_notifies_organizers( $event_id ) {
 function rytkoset_theme_event_feedback_survey_is_open( $event_id ) {
 	$event_id = absint( $event_id );
 
-	if ( $event_id <= 0 || 'rytkoset_event' !== get_post_type( $event_id ) ) {
+	if ( ! rytkoset_theme_is_published_event_for_feedback( $event_id ) ) {
 		return false;
 	}
 
@@ -255,7 +318,7 @@ function rytkoset_theme_event_feedback_survey_is_open( $event_id ) {
 		return false;
 	}
 
-	$deadline = rytkoset_theme_get_event_feedback_deadline_raw( $event_id );
+	$deadline = rytkoset_theme_get_event_feedback_effective_deadline( $event_id );
 
 	if ( '' === $deadline ) {
 		return true;
@@ -366,7 +429,18 @@ function rytkoset_theme_render_event_feedback_metabox( $post ) {
 		class="widefat"
 	/>
 	<p class="description">
-		<?php esc_html_e( 'Valinnainen. Tyhjänä kysely pysyy avoinna toistaiseksi.', 'rytkoset-theme' ); ?>
+		<?php
+		$default_open_days = rytkoset_theme_get_event_feedback_default_open_days();
+		if ( $default_open_days > 0 ) {
+			printf(
+				/* translators: %d: days after the event. */
+				esc_html__( 'Valinnainen. Tyhjänä kysely sulkeutuu %d päivää tapahtuman jälkeen.', 'rytkoset-theme' ),
+				(int) $default_open_days
+			);
+		} else {
+			esc_html_e( 'Valinnainen. Tyhjänä kyselyllä ei ole määräpäivää.', 'rytkoset-theme' );
+		}
+		?>
 	</p>
 
 	<hr />
@@ -805,7 +879,7 @@ function rytkoset_theme_get_event_feedback_document_title() {
 
 	$event_id = absint( get_query_var( rytkoset_theme_get_event_feedback_query_var(), 0 ) );
 
-	if ( $event_id <= 0 || 'rytkoset_event' !== get_post_type( $event_id ) ) {
+	if ( ! rytkoset_theme_can_access_event_feedback( $event_id ) ) {
 		return '';
 	}
 
@@ -944,16 +1018,72 @@ function rytkoset_theme_get_event_feedback_submit_nonce_action() {
 }
 
 /**
- * Creates a random one-time token for a rendered feedback form.
+ * Returns the server-side signature part of a feedback form token (#751).
  *
- * The token is not tied to a person, session or response. Its only purpose is
- * to make one rendered form idempotent when a browser sends the same POST more
- * than once.
- *
- * @return string
+ * @param int    $event_id Event post ID.
+ * @param string $random   Random part of the token.
+ * @param string $day      UTC day the form was rendered, Ymd.
+ * @return string 16 lowercase hex characters.
  */
-function rytkoset_theme_create_event_feedback_submission_token() {
-	return wp_generate_password( 32, false, false );
+function rytkoset_theme_sign_event_feedback_submission_token( $event_id, $random, $day ) {
+	return substr( wp_hash( 'rytkoset_event_feedback|' . absint( $event_id ) . '|' . $random . '|' . $day, 'nonce' ), 0, 16 );
+}
+
+/**
+ * Returns how many days a rendered feedback form token stays valid (#751).
+ *
+ * @return int
+ */
+function rytkoset_theme_get_event_feedback_token_valid_days() {
+	return 2;
+}
+
+/**
+ * Creates a signed one-time token for a rendered feedback form.
+ *
+ * The token is not tied to a person, session or response. It makes one rendered
+ * form idempotent when a browser sends the same POST more than once, and its
+ * signature (#751) lets the server reject made-up tokens before anything is stored.
+ * Format: 16 random letters and digits followed by a 16-character signature over
+ * the event ID, the random part and the UTC day.
+ *
+ * @param int $event_id Event post ID.
+ * @return string 32 characters matching [A-Za-z0-9].
+ */
+function rytkoset_theme_create_event_feedback_submission_token( $event_id ) {
+	$random = wp_generate_password( 16, false, false );
+
+	return $random . rytkoset_theme_sign_event_feedback_submission_token( $event_id, $random, gmdate( 'Ymd' ) );
+}
+
+/**
+ * Checks that a feedback token was issued by this site for this event recently (#751).
+ *
+ * @param int    $event_id Event post ID.
+ * @param string $token    Submitted token.
+ * @return bool
+ */
+function rytkoset_theme_event_feedback_submission_token_is_valid( $event_id, $token ) {
+	$event_id = absint( $event_id );
+	$token    = (string) $token;
+
+	if ( $event_id <= 0 || 1 !== preg_match( '/^[A-Za-z0-9]{16}[a-f0-9]{16}$/', $token ) ) {
+		return false;
+	}
+
+	$random    = substr( $token, 0, 16 );
+	$signature = substr( $token, 16 );
+	$now       = time();
+
+	for ( $offset = 0; $offset <= rytkoset_theme_get_event_feedback_token_valid_days(); $offset++ ) {
+		$day = gmdate( 'Ymd', $now - ( $offset * DAY_IN_SECONDS ) );
+
+		if ( hash_equals( rytkoset_theme_sign_event_feedback_submission_token( $event_id, $random, $day ), $signature ) ) {
+			return true;
+		}
+	}
+
+	return false;
 }
 
 /**
@@ -973,44 +1103,125 @@ function rytkoset_theme_get_event_feedback_submission_option_name( $event_id, $t
 /**
  * Atomically claims a feedback form's one-time submission token.
  *
- * add_option() relies on the database's unique option_name index, so only one
- * of two concurrent requests can claim the same token. The short-lived marker
- * contains no response content or visitor identifier.
+ * add_option() is not atomic (its INSERT overwrites a duplicate key), so the claim
+ * uses `INSERT IGNORE` on the unique option_name index, like WordPress core's
+ * upgrader lock: only one of two concurrent requests can insert the row (#751).
+ * An expired claim is taken over with a compare-and-swap UPDATE. The claim
+ * outlives the token's validity window, so a valid token cannot be replayed after
+ * its claim expires. The short-lived marker contains no response content or
+ * visitor identifier.
  *
  * @param int    $event_id Event post ID.
  * @param string $token    Submitted one-time token.
- * @return bool True when this request claimed the token.
+ * @return bool|null True on success, false for a used or invalid token, null on database error.
  */
 function rytkoset_theme_claim_event_feedback_submission( $event_id, $token ) {
+	global $wpdb;
+
 	$event_id = absint( $event_id );
 	$token    = sanitize_text_field( $token );
 
-	if ( $event_id <= 0 || 1 !== preg_match( '/^[A-Za-z0-9]{32}$/', $token ) ) {
+	if ( ! rytkoset_theme_event_feedback_submission_token_is_valid( $event_id, $token ) ) {
 		return false;
 	}
 
 	$option_name = rytkoset_theme_get_event_feedback_submission_option_name( $event_id, $token );
-	$expires_at  = time() + ( 2 * DAY_IN_SECONDS );
-	$claimed     = add_option( $option_name, $expires_at, '', false );
+	$expires_at  = (string) ( time() + ( ( rytkoset_theme_get_event_feedback_token_valid_days() + 2 ) * DAY_IN_SECONDS ) );
 
-	if ( ! $claimed ) {
-		$previous_expiry = (int) get_option( $option_name, 0 );
+	// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- core table name.
+	$claimed = $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO `{$wpdb->options}` ( `option_name`, `option_value`, `autoload` ) VALUES ( %s, %s, 'off' ) /* LOCK */", $option_name, $expires_at ) );
 
-		if ( $previous_expiry > 0 && $previous_expiry <= time() ) {
-			delete_option( $option_name );
-			$claimed = add_option( $option_name, $expires_at, '', false );
+	wp_cache_delete( $option_name, 'options' );
+	wp_cache_delete( 'notoptions', 'options' );
+
+	if ( false === $claimed ) {
+		return null;
+	}
+
+	if ( 0 === $claimed ) {
+		$previous_expiry = (string) get_option( $option_name, '' );
+
+		if ( is_numeric( $previous_expiry ) && (int) $previous_expiry <= time() ) {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- core table name.
+			$claimed = $wpdb->query( $wpdb->prepare( "UPDATE `{$wpdb->options}` SET `option_value` = %s WHERE `option_name` = %s AND `option_value` = %s /* LOCK */", $expires_at, $option_name, $previous_expiry ) );
+
+			wp_cache_delete( $option_name, 'options' );
 		}
 	}
 
-	if ( $claimed ) {
-		wp_schedule_single_event( $expires_at, 'rytkoset_cleanup_event_feedback_submission', array( $option_name ) );
-	}
-
-	return $claimed;
+	return false === $claimed ? null : $claimed > 0;
 }
 
 /**
- * Removes an expired feedback submission marker.
+ * Returns the daily cron hook that removes expired feedback claims (#751).
+ *
+ * @return string
+ */
+function rytkoset_theme_get_event_feedback_claim_cleanup_cron_hook() {
+	return 'rytkoset_cleanup_event_feedback_submissions';
+}
+
+/**
+ * Removes expired feedback submission claims in one daily batch (#751).
+ *
+ * Replaces the earlier per-claim single cron event, which made the `cron` option
+ * grow with every accepted submission.
+ *
+ * @return int Number of claims removed.
+ */
+function rytkoset_theme_cleanup_expired_event_feedback_claims() {
+	global $wpdb;
+
+	$names = $wpdb->get_col(
+		$wpdb->prepare(
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- core table name.
+			"SELECT option_name FROM `{$wpdb->options}` WHERE option_name LIKE %s AND CAST( option_value AS UNSIGNED ) <= %d LIMIT 1000",
+			$wpdb->esc_like( 'rytkoset_evt_fb_once_' ) . '%',
+			time()
+		)
+	);
+
+	$removed = 0;
+
+	foreach ( (array) $names as $name ) {
+		if ( 0 === strpos( (string) $name, 'rytkoset_evt_fb_once_' ) && delete_option( (string) $name ) ) {
+			++$removed;
+		}
+	}
+
+	return $removed;
+}
+add_action( 'rytkoset_cleanup_event_feedback_submissions', 'rytkoset_theme_cleanup_expired_event_feedback_claims' );
+
+/**
+ * Schedules the daily feedback claim cleanup (#751).
+ *
+ * @return void
+ */
+function rytkoset_theme_ensure_event_feedback_claim_cleanup_scheduled() {
+	$hook = rytkoset_theme_get_event_feedback_claim_cleanup_cron_hook();
+
+	if ( ! wp_next_scheduled( $hook ) ) {
+		wp_schedule_event( time() + HOUR_IN_SECONDS, 'daily', $hook );
+	}
+}
+add_action( 'init', 'rytkoset_theme_ensure_event_feedback_claim_cleanup_scheduled' );
+
+/**
+ * Clears the daily feedback claim cleanup when the theme is switched (#751).
+ *
+ * @return void
+ */
+function rytkoset_theme_clear_event_feedback_claim_cleanup_cron() {
+	wp_clear_scheduled_hook( rytkoset_theme_get_event_feedback_claim_cleanup_cron_hook() );
+}
+add_action( 'switch_theme', 'rytkoset_theme_clear_event_feedback_claim_cleanup_cron' );
+
+/**
+ * Removes one expired feedback submission marker.
+ *
+ * Kept for the single cron events scheduled before #751 replaced them with the
+ * daily batch cleanup, so those already queued events still finish cleanly.
  *
  * @param string $option_name Claimed option name passed by WP-Cron.
  */
@@ -1095,7 +1306,7 @@ function rytkoset_theme_render_event_feedback_form( $event_id, $error_code = '' 
 	$questions     = rytkoset_theme_get_event_feedback_text_questions();
 	$rating_failed = ( 'arvio' === $error_code );
 	$rating_help   = $id_base . '-rating-help';
-	$submit_token  = rytkoset_theme_create_event_feedback_submission_token();
+	$submit_token  = rytkoset_theme_create_event_feedback_submission_token( $event_id );
 	?>
 	<form method="post" action="<?php echo esc_url( rytkoset_theme_get_event_feedback_public_url( $event_id ) ); ?>" class="event-feedback-form">
 		<input type="hidden" name="rytkoset_event_feedback_submit" value="1" />
@@ -1238,7 +1449,7 @@ function rytkoset_theme_send_event_feedback_organizer_notification( $event_id, $
 
 	$recipients = rytkoset_theme_get_event_organizer_notification_recipients( $event_id );
 
-	if ( empty( $recipients ) ) {
+	if ( empty( $recipients ) || ! rytkoset_theme_reserve_event_feedback_notification( $event_id ) ) {
 		return false;
 	}
 
@@ -1301,6 +1512,38 @@ function rytkoset_theme_send_event_feedback_organizer_notification( $event_id, $
 }
 
 /**
+ * Returns how many organizer feedback notifications one event may send per day (#751).
+ *
+ * @return int
+ */
+function rytkoset_theme_get_event_feedback_notification_daily_limit() {
+	/**
+	 * Filters the daily cap of organizer feedback notifications per event.
+	 *
+	 * @param int $limit Notifications per event per rolling 24 hours. Default 10.
+	 */
+	return max( 0, (int) apply_filters( 'rytkoset_theme_event_feedback_notification_daily_limit', 10 ) );
+}
+
+/**
+ * Reserves one organizer notification slot for an event within the daily cap (#751).
+ *
+ * Responses above the cap are still stored and visible in the admin; only the
+ * email is skipped, so a flood of submissions cannot exhaust the shared mail limit.
+ * The slot is reserved atomically (rytkoset_theme_reserve_rolling_quota()).
+ *
+ * @param int $event_id Event post ID.
+ * @return bool True when a notification may be sent.
+ */
+function rytkoset_theme_reserve_event_feedback_notification( $event_id ) {
+	return rytkoset_theme_reserve_rolling_quota(
+		'evt_fb_notify_' . absint( $event_id ),
+		rytkoset_theme_get_event_feedback_notification_daily_limit(),
+		DAY_IN_SECONDS
+	);
+}
+
+/**
  * Handles a public feedback form submission and redirects (PRG).
  *
  * Deliberately anonymous: no name, email, user, registration, order or IP
@@ -1329,7 +1572,7 @@ function rytkoset_theme_handle_event_feedback_submission( $event_id ) {
 		exit;
 	}
 
-	if ( ! rytkoset_theme_event_feedback_survey_is_open( $event_id ) ) {
+	if ( ! rytkoset_theme_can_access_event_feedback( $event_id ) || ! rytkoset_theme_event_feedback_survey_is_open( $event_id ) ) {
 		wp_safe_redirect( add_query_arg( array( 'palaute_virhe' => 'suljettu' ), rytkoset_theme_get_event_feedback_public_url( $event_id ) ) );
 		exit;
 	}
@@ -1352,13 +1595,10 @@ function rytkoset_theme_handle_event_feedback_submission( $event_id ) {
 		? sanitize_text_field( wp_unslash( $_POST['rytkoset_event_feedback_submission_token'] ) )
 		: '';
 
-	if ( 1 !== preg_match( '/^[A-Za-z0-9]{32}$/', $submission_token ) ) {
+	// An unsigned, foreign or expired token never reaches the claim (#751): only a form
+	// rendered by this site for this event in the last days can store a response.
+	if ( ! rytkoset_theme_event_feedback_submission_token_is_valid( $event_id, $submission_token ) ) {
 		wp_safe_redirect( add_query_arg( array( 'palaute_virhe' => 'istunto' ), rytkoset_theme_get_event_feedback_public_url( $event_id ) ) );
-		exit;
-	}
-
-	if ( ! rytkoset_theme_claim_event_feedback_submission( $event_id, $submission_token ) ) {
-		wp_safe_redirect( add_query_arg( array( 'palaute' => 'kiitos' ), rytkoset_theme_get_event_feedback_public_url( $event_id ) ) );
 		exit;
 	}
 
@@ -1384,6 +1624,14 @@ function rytkoset_theme_handle_event_feedback_submission( $event_id ) {
 		$meta_input[ $meta_keys['wishes'] ] = $wishes;
 	}
 
+	$claimed = rytkoset_theme_claim_event_feedback_submission( $event_id, $submission_token );
+
+	if ( true !== $claimed ) {
+		$feedback = null === $claimed ? array( 'palaute_virhe' => 'tallennus' ) : array( 'palaute' => 'kiitos' );
+		wp_safe_redirect( add_query_arg( $feedback, rytkoset_theme_get_event_feedback_public_url( $event_id ) ) );
+		exit;
+	}
+
 	$response_id = wp_insert_post(
 		array(
 			'post_type'   => 'event_feedback',
@@ -1396,6 +1644,7 @@ function rytkoset_theme_handle_event_feedback_submission( $event_id ) {
 	);
 
 	if ( is_wp_error( $response_id ) || $response_id <= 0 ) {
+		delete_option( rytkoset_theme_get_event_feedback_submission_option_name( $event_id, $submission_token ) );
 		wp_safe_redirect( add_query_arg( array( 'palaute_virhe' => 'tallennus' ), rytkoset_theme_get_event_feedback_public_url( $event_id ) ) );
 		exit;
 	}
@@ -1512,6 +1761,28 @@ function rytkoset_theme_get_event_feedback_error_message( $error_code ) {
 }
 
 /**
+ * Checks whether a post has a public feedback route.
+ *
+ * @param int $event_id Event post ID.
+ * @return bool
+ */
+function rytkoset_theme_is_published_event_for_feedback( $event_id ) {
+	return $event_id > 0
+		&& 'rytkoset_event' === get_post_type( $event_id )
+		&& 'publish' === get_post_status( $event_id );
+}
+
+/**
+ * Checks access to the event behind the public feedback route.
+ *
+ * @param int $event_id Event post ID.
+ * @return bool
+ */
+function rytkoset_theme_can_access_event_feedback( $event_id ) {
+	return rytkoset_theme_is_published_event_for_feedback( $event_id ) && ! post_password_required( $event_id );
+}
+
+/**
  * Renders the public feedback route (form, closed notice, or thank-you) and
  * dispatches a POST submission before rendering.
  */
@@ -1520,17 +1791,34 @@ function rytkoset_theme_render_event_feedback_page() {
 		return;
 	}
 
+	if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- Standard page-cache opt-out.
+		define( 'DONOTCACHEPAGE', true );
+	}
+
 	$event_id = absint( get_query_var( rytkoset_theme_get_event_feedback_query_var(), 0 ) );
 
-	if ( $event_id <= 0 || 'rytkoset_event' !== get_post_type( $event_id ) || 'publish' !== get_post_status( $event_id ) ) {
-		status_header( 404 );
+	if ( ! rytkoset_theme_can_access_event_feedback( $event_id ) ) {
+		$protected_event = rytkoset_theme_is_published_event_for_feedback( $event_id );
+
+		status_header( $protected_event ? 200 : 404 );
 		nocache_headers();
 		get_header();
 		?>
 		<main id="primary" class="site-main" tabindex="-1">
 			<section class="section">
 				<div class="container section__narrow">
-					<p><?php esc_html_e( 'Palautelomaketta ei löytynyt.', 'rytkoset-theme' ); ?></p>
+					<?php if ( $protected_event ) : ?>
+						<h1><?php esc_html_e( 'Salasanasuojattu palautelomake', 'rytkoset-theme' ); ?></h1>
+						<form class="post-password-form" action="<?php echo esc_url( site_url( 'wp-login.php?action=postpass', 'login_post' ) ); ?>" method="post">
+							<input type="hidden" name="redirect_to" value="<?php echo esc_url( rytkoset_theme_get_event_feedback_public_url( $event_id ) ); ?>" />
+							<p><label for="rytkoset-feedback-password"><?php esc_html_e( 'Tapahtuman salasana', 'rytkoset-theme' ); ?></label></p>
+							<p><input id="rytkoset-feedback-password" name="post_password" type="password" maxlength="255" required /></p>
+							<button type="submit" class="btn btn--primary"><?php esc_html_e( 'Avaa palautelomake', 'rytkoset-theme' ); ?></button>
+						</form>
+					<?php else : ?>
+						<p><?php esc_html_e( 'Palautelomaketta ei löytynyt.', 'rytkoset-theme' ); ?></p>
+					<?php endif; ?>
 				</div>
 			</section>
 		</main>
@@ -1746,6 +2034,11 @@ function rytkoset_theme_send_event_feedback_request() {
 		exit;
 	}
 
+	if ( rytkoset_theme_event_feedback_deadline_has_passed( $event_id ) ) {
+		wp_safe_redirect( add_query_arg( array( 'messaging_notice' => 'error_feedback_deadline' ), $redirect_base ) );
+		exit;
+	}
+
 	$result     = rytkoset_theme_get_event_feedback_recipients( $event_id );
 	$recipients = $result['recipients'];
 
@@ -1820,6 +2113,13 @@ function rytkoset_theme_event_feedback_auto_queue_is_due( $event_id, $reference_
 	$send_at_timestamp = rytkoset_theme_get_event_feedback_send_at_timestamp( $event_id );
 
 	if ( $send_at_timestamp <= 0 ) {
+		return false;
+	}
+
+	// Never invite participants to a survey that has already closed, e.g. when the
+	// send time falls after the default 60-day deadline (#751). Without an explicit
+	// reference the site clock is used, like the survey's own open check.
+	if ( rytkoset_theme_event_feedback_deadline_has_passed( $event_id, $reference_timestamp ) ) {
 		return false;
 	}
 

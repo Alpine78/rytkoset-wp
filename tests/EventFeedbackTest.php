@@ -20,6 +20,19 @@ final class EventFeedbackTest extends Rytkoset_Theme_Test_Case {
 		}
 	}
 
+	public function test_protected_event_feedback_requires_the_event_password(): void {
+		$this->event( 9, '2026-10-01' );
+		$GLOBALS['rytkoset_test_now'] = '2026-10-02';
+		update_post_meta( 9, $this->feedback_meta()['mode'], 'manual' );
+
+		$this->assertTrue( rytkoset_theme_can_access_event_feedback( 9 ) );
+		$this->assertTrue( rytkoset_theme_event_feedback_survey_is_open( 9 ) );
+
+		get_post( 9 )->post_password = 'fixture-password';
+		$this->assertFalse( rytkoset_theme_can_access_event_feedback( 9 ) );
+		$this->assertTrue( rytkoset_theme_event_feedback_survey_is_open( 9 ) );
+	}
+
 	private function feedback_meta(): array {
 		return rytkoset_theme_get_event_feedback_meta_keys();
 	}
@@ -161,11 +174,29 @@ final class EventFeedbackTest extends Rytkoset_Theme_Test_Case {
 		$this->assertFalse( rytkoset_theme_event_feedback_survey_is_open( 41 ) );
 	}
 
-	public function test_survey_is_open_after_event_date_without_deadline(): void {
-		$this->event( 42, '2020-01-01' );
+	public function test_survey_without_deadline_closes_after_default_open_days(): void {
+		$GLOBALS['rytkoset_test_now'] = '2026-08-01 12:00:00';
+		$this->event( 42, '2026-06-01' );
 		update_post_meta( 42, $this->feedback_meta()['mode'], 'manual' );
 
+		// 61 days after the event: within the default 60 days the survey would be open,
+		// but the default deadline 2026-07-31 has passed (#751).
+		$this->assertSame( '2026-07-31', rytkoset_theme_get_event_feedback_effective_deadline( 42 ) );
+		$this->assertFalse( rytkoset_theme_event_feedback_survey_is_open( 42 ) );
+
+		$GLOBALS['rytkoset_test_now'] = '2026-07-31 23:00:00';
 		$this->assertTrue( rytkoset_theme_event_feedback_survey_is_open( 42 ) );
+
+		// A stored deadline wins over the default.
+		update_post_meta( 42, $this->feedback_meta()['deadline'], '2026-09-30' );
+		$GLOBALS['rytkoset_test_now'] = '2026-09-01 12:00:00';
+		$this->assertTrue( rytkoset_theme_event_feedback_survey_is_open( 42 ) );
+
+		// Setting the default to 0 keeps a survey without a deadline open indefinitely.
+		delete_post_meta( 42, $this->feedback_meta()['deadline'] );
+		add_filter( 'rytkoset_theme_event_feedback_default_open_days', '__return_zero' );
+		$this->assertTrue( rytkoset_theme_event_feedback_survey_is_open( 42 ) );
+		remove_filter( 'rytkoset_theme_event_feedback_default_open_days', '__return_zero' );
 	}
 
 	public function test_survey_respects_deadline(): void {
@@ -206,6 +237,22 @@ final class EventFeedbackTest extends Rytkoset_Theme_Test_Case {
 		update_post_meta( 52, $this->feedback_meta()['queued_at'], '2020-01-06 00:00:00' );
 
 		$this->assertFalse( rytkoset_theme_event_feedback_auto_queue_is_due( 52, strtotime( '2021-01-01' ) ) );
+	}
+
+	public function test_auto_queue_skips_a_survey_whose_effective_deadline_passed(): void {
+		$GLOBALS['rytkoset_test_now'] = '2026-09-15';
+		$this->event( 53, '2026-06-01' );
+		update_post_meta( 53, $this->feedback_meta()['mode'], 'automatic' );
+		// Send time after the default 60-day deadline (2026-07-31).
+		update_post_meta( 53, $this->feedback_meta()['send_at'], '2026-09-01T10:00' );
+
+		$this->assertTrue( rytkoset_theme_event_feedback_deadline_has_passed( 53 ) );
+		$this->assertFalse( rytkoset_theme_event_feedback_auto_queue_is_due( 53, strtotime( '2026-09-02' ) ) );
+		$this->assertSame( array(), rytkoset_theme_get_due_event_feedback_auto_queue_ids() );
+
+		// An explicit later deadline makes the same schedule valid again.
+		update_post_meta( 53, $this->feedback_meta()['deadline'], '2026-10-31' );
+		$this->assertTrue( rytkoset_theme_event_feedback_auto_queue_is_due( 53, strtotime( '2026-09-02' ) ) );
 	}
 
 	// --- idempotent processing --------------------------------------------
@@ -417,7 +464,9 @@ final class EventFeedbackTest extends Rytkoset_Theme_Test_Case {
 
 	private function submit_feedback( int $event_id, array $overrides = array() ): void {
 		$_SERVER['REMOTE_ADDR'] = '203.0.113.20';
-		$submission_token       = str_pad( (string) $GLOBALS['rytkoset_test_next_post_id'], 32, '0', STR_PAD_LEFT );
+		// Unique per stored response, signed like a rendered form (#751).
+		$random                 = str_pad( (string) $GLOBALS['rytkoset_test_next_post_id'], 16, 'A', STR_PAD_LEFT );
+		$submission_token       = $random . rytkoset_theme_sign_event_feedback_submission_token( $event_id, $random, gmdate( 'Ymd' ) );
 		$_POST                  = array_merge(
 			array(
 				'rytkoset_event_feedback_submit'        => '1',
@@ -436,7 +485,8 @@ final class EventFeedbackTest extends Rytkoset_Theme_Test_Case {
 	}
 
 	private function open_event( int $id ): void {
-		$this->event( $id, '2020-01-01' );
+		// A recent event keeps the survey within the default 60-day window (#751).
+		$this->event( $id, wp_date( 'Y-m-d', time() - DAY_IN_SECONDS ) );
 		update_post_meta( $id, $this->feedback_meta()['mode'], 'manual' );
 	}
 
@@ -574,7 +624,7 @@ final class EventFeedbackTest extends Rytkoset_Theme_Test_Case {
 		$this->open_event( 97 );
 		update_post_meta( 97, $this->feedback_meta()['notify_organizers'], 'yes' );
 		update_post_meta( 97, '_rytkoset_event_organizer_notification_recipients', 'jarjestaja@example.test' );
-		$token = 'SameFormSubmissionToken123456789';
+		$token = rytkoset_theme_create_event_feedback_submission_token( 97 );
 
 		for ( $attempt = 0; $attempt < 2; $attempt++ ) {
 			try {
@@ -587,6 +637,117 @@ final class EventFeedbackTest extends Rytkoset_Theme_Test_Case {
 
 		$this->assertSame( 1001, $GLOBALS['rytkoset_test_next_post_id'] );
 		$this->assertCount( 1, $GLOBALS['rytkoset_test_mails'] );
+	}
+
+	public function test_submission_token_is_signed_for_its_event_and_recent_days(): void {
+		$token = rytkoset_theme_create_event_feedback_submission_token( 97 );
+
+		$this->assertMatchesRegularExpression( '/^[A-Za-z0-9]{32}$/', $token );
+		$this->assertTrue( rytkoset_theme_event_feedback_submission_token_is_valid( 97, $token ) );
+		$this->assertFalse( rytkoset_theme_event_feedback_submission_token_is_valid( 98, $token ) );
+		$this->assertFalse( rytkoset_theme_event_feedback_submission_token_is_valid( 97, substr( $token, 0, 31 ) . ( 'a' === $token[31] ? 'b' : 'a' ) ) );
+		$this->assertFalse( rytkoset_theme_event_feedback_submission_token_is_valid( 97, 'SameFormSubmissionToken123456789' ) );
+
+		$random = 'AbCdEfGhIjKlMnOp';
+		$two    = $random . rytkoset_theme_sign_event_feedback_submission_token( 97, $random, gmdate( 'Ymd', time() - 2 * DAY_IN_SECONDS ) );
+		$three  = $random . rytkoset_theme_sign_event_feedback_submission_token( 97, $random, gmdate( 'Ymd', time() - 3 * DAY_IN_SECONDS ) );
+
+		$this->assertTrue( rytkoset_theme_event_feedback_submission_token_is_valid( 97, $two ) );
+		$this->assertFalse( rytkoset_theme_event_feedback_submission_token_is_valid( 97, $three ) );
+	}
+
+	public function test_made_up_token_is_rejected_before_anything_is_stored(): void {
+		$this->open_event( 98 );
+
+		try {
+			$this->submit_feedback( 98, array( 'rytkoset_event_feedback_submission_token' => str_repeat( 'a', 32 ) ) );
+			$this->fail( 'Expected a redirect for a made-up token.' );
+		} catch ( Rytkoset_Test_Redirect_Exception $redirect ) {
+			$this->assertStringContainsString( 'palaute_virhe=istunto', $redirect->location );
+		}
+
+		$this->assertArrayNotHasKey( 1000, $GLOBALS['rytkoset_test_posts'] );
+		$this->assertSame( array(), array_filter( array_keys( $GLOBALS['rytkoset_test_options'] ), static fn( $key ) => 0 === strpos( (string) $key, 'rytkoset_evt_fb_once_' ) ) );
+	}
+
+	public function test_claim_is_exclusive_until_it_expires_and_schedules_no_per_claim_cron(): void {
+		$token  = rytkoset_theme_create_event_feedback_submission_token( 97 );
+		$option = rytkoset_theme_get_event_feedback_submission_option_name( 97, $token );
+
+		$this->assertTrue( rytkoset_theme_claim_event_feedback_submission( 97, $token ) );
+		$this->assertFalse( rytkoset_theme_claim_event_feedback_submission( 97, $token ) );
+		$this->assertGreaterThan( time() + 3 * DAY_IN_SECONDS, (int) get_option( $option ) );
+		$this->assertArrayNotHasKey( 'rytkoset_cleanup_event_feedback_submission', $GLOBALS['rytkoset_test_cron_events'] );
+
+		// An expired claim can be taken over once.
+		update_option( $option, (string) ( time() - 1 ) );
+		$this->assertTrue( rytkoset_theme_claim_event_feedback_submission( 97, $token ) );
+		$this->assertFalse( rytkoset_theme_claim_event_feedback_submission( 97, $token ) );
+	}
+
+	public function test_database_claim_failure_returns_storage_error_instead_of_thanks(): void {
+		$this->open_event( 97 );
+		$wpdb = $GLOBALS['wpdb'];
+		$GLOBALS['wpdb'] = new class() extends Rytkoset_Test_WPDB {
+			public function query( string $query ) {
+				return false;
+			}
+		};
+
+		try {
+			$this->submit_feedback( 97 );
+			$this->fail( 'Expected a redirect after the storage failure.' );
+		} catch ( Rytkoset_Test_Redirect_Exception $redirect ) {
+			$this->assertStringContainsString( 'palaute_virhe=tallennus', $redirect->location );
+		} finally {
+			$GLOBALS['wpdb'] = $wpdb;
+		}
+
+		$this->assertArrayNotHasKey( 1000, $GLOBALS['rytkoset_test_posts'] );
+	}
+
+	public function test_daily_cleanup_removes_only_feedback_claims(): void {
+		update_option( 'rytkoset_evt_fb_once_vanha', (string) ( time() - 10 ) );
+		update_option( 'muu_optio', 'säilyy' );
+		$GLOBALS['wpdb']->get_col_result = array( 'rytkoset_evt_fb_once_vanha', 'muu_optio' );
+
+		$this->assertSame( 1, rytkoset_theme_cleanup_expired_event_feedback_claims() );
+		$this->assertFalse( get_option( 'rytkoset_evt_fb_once_vanha' ) );
+		$this->assertSame( 'säilyy', get_option( 'muu_optio' ) );
+		$this->assertStringContainsString( 'rytkoset\\_evt\\_fb\\_once\\_%', $GLOBALS['wpdb']->last_query );
+
+		rytkoset_theme_ensure_event_feedback_claim_cleanup_scheduled();
+		$this->assertArrayHasKey( 'rytkoset_cleanup_event_feedback_submissions', $GLOBALS['rytkoset_test_cron_events'] );
+	}
+
+	public function test_organizer_notifications_are_capped_per_event_while_responses_are_stored(): void {
+		$this->open_event( 97 );
+		update_post_meta( 97, $this->feedback_meta()['notify_organizers'], 'yes' );
+		update_post_meta( 97, '_rytkoset_event_organizer_notification_recipients', 'jarjestaja@example.test' );
+
+		$limit = static function () {
+			return 2;
+		};
+		$rate  = static function () {
+			return 10;
+		};
+		add_filter( 'rytkoset_theme_event_feedback_notification_daily_limit', $limit );
+		add_filter( 'rytkoset_theme_event_feedback_rate_limit', $rate );
+
+		for ( $attempt = 0; $attempt < 3; $attempt++ ) {
+			try {
+				$this->submit_feedback( 97 );
+				$this->fail( 'Expected a redirect after submission.' );
+			} catch ( Rytkoset_Test_Redirect_Exception $redirect ) {
+				$this->assertStringContainsString( 'palaute=kiitos', $redirect->location );
+			}
+		}
+
+		remove_filter( 'rytkoset_theme_event_feedback_notification_daily_limit', $limit );
+		remove_filter( 'rytkoset_theme_event_feedback_rate_limit', $rate );
+
+		$this->assertSame( 1003, $GLOBALS['rytkoset_test_next_post_id'] );
+		$this->assertCount( 2, $GLOBALS['rytkoset_test_mails'] );
 	}
 
 	public function test_submission_rejects_missing_one_time_token(): void {

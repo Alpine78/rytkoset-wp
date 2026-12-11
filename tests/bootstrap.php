@@ -893,6 +893,10 @@ class Rytkoset_Test_WPDB {
 		return 0;
 	}
 
+	public function esc_like( string $text ): string {
+		return addcslashes( $text, '_%\\' );
+	}
+
 	public function update( string $table, array $data, array $where, array $format = array(), array $where_format = array() ): int {
 		$this->updates[] = array(
 			'table' => $table,
@@ -1325,6 +1329,10 @@ function wp_mail( $to, $subject, $message, $headers = '', $attachments = array()
 
 function __return_zero(): int {
 	return 0;
+}
+
+function wp_hash( $data, $scheme = 'auth', $algo = 'md5' ): string {
+	return hash_hmac( $algo, (string) $data, 'rytkoset-test-salt-' . $scheme );
 }
 
 function wp_cache_delete( $key, $group = '' ): bool {
@@ -2170,6 +2178,12 @@ function admin_url( $path = '', $scheme = 'admin' ) {
 
 function wp_get_attachment_caption( $attachment_id ) {
 	return (string) get_post_meta( (int) $attachment_id, '_wp_attachment_caption', true );
+}
+
+function post_password_required( $post = null ): bool {
+	$post = get_post( $post );
+
+	return $post instanceof WP_Post && '' !== $post->post_password;
 }
 
 function get_post_field( $field, $post = 0 ) {

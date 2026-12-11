@@ -1033,6 +1033,10 @@ function rytkoset_theme_render_event_messaging_admin_page() {
 			<div class="notice notice-error is-dismissible">
 				<p><?php esc_html_e( 'Aihe ja viesti ovat pakollisia.', 'rytkoset-theme' ); ?></p>
 			</div>
+		<?php elseif ( 'error_feedback_deadline' === $notice ) : ?>
+			<div class="notice notice-error is-dismissible">
+				<p><?php esc_html_e( 'Palautekyselyn määräpäivä on ohitettu. Päivitä määräpäivä tapahtuman asetuksissa ennen palautepyynnön lähettämistä.', 'rytkoset-theme' ); ?></p>
+			</div>
 		<?php elseif ( 'error_no_recipients' === $notice ) : ?>
 			<div class="notice notice-error is-dismissible">
 				<p><?php esc_html_e( 'Valitulla suodatuksella ei ole yhtään vastaanottajaa.', 'rytkoset-theme' ); ?></p>

@@ -92,7 +92,6 @@ final class EventRegistrationFormTest extends Rytkoset_Theme_Test_Case {
 	public function test_error_codes_map_to_form_fields(): void {
 		$this->assertSame( 'name', rytkoset_theme_get_event_registration_error_field( 'missing_name' ) );
 		$this->assertSame( 'email', rytkoset_theme_get_event_registration_error_field( 'invalid_email' ) );
-		$this->assertSame( 'email', rytkoset_theme_get_event_registration_error_field( 'already_registered' ) );
 		$this->assertSame( 'choice', rytkoset_theme_get_event_registration_error_field( 'invalid_choice' ) );
 		$this->assertSame( 'gdpr', rytkoset_theme_get_event_registration_error_field( 'missing_consent' ) );
 		$this->assertSame( '', rytkoset_theme_get_event_registration_error_field( 'unknown_code' ) );
@@ -515,6 +514,167 @@ final class EventRegistrationFormTest extends Rytkoset_Theme_Test_Case {
 
 		$this->assertSame( 1, rytkoset_theme_cleanup_event_registration_slugs() );
 		$this->assertSame( '1', get_option( rytkoset_theme_get_event_registration_slug_cleanup_option_name(), '' ) );
+	}
+
+	/**
+	 * Submits the public form for event 10 and returns the redirect location.
+	 *
+	 * @param array<string,string> $overrides POST overrides.
+	 */
+	private function submit_public_form( array $overrides = array(), string $ip = '203.0.113.40' ): string {
+		$_SERVER['REMOTE_ADDR'] = $ip;
+		$_POST                  = array_merge(
+			array(
+				'event_id'                                 => '10',
+				'website'                                  => '',
+				'rytkoset_event_registration_submit_nonce' => 'rytkoset_submit_event_registration',
+				'registration_name'                        => 'Maija Meikäläinen',
+				'registration_email'                       => 'maija@example.test',
+				'registration_gdpr_consent'                => '1',
+			),
+			$overrides
+		);
+
+		try {
+			rytkoset_theme_handle_event_registration_submission();
+		} catch ( Rytkoset_Test_Redirect_Exception $redirect ) {
+			return $redirect->location;
+		}
+
+		$this->fail( 'Expected the submission handler to redirect.' );
+	}
+
+	public function test_public_form_enforces_server_side_field_lengths(): void {
+		$this->event( 10 );
+
+		$this->assertStringContainsString( 'registration_error=name_too_long', $this->submit_public_form( array( 'registration_name' => str_repeat( 'ä', 101 ) ) ) );
+		$this->assertStringContainsString( 'registration_error=diet_too_long', $this->submit_public_form( array( 'registration_diet' => str_repeat( 'x', 1001 ) ) ) );
+		$this->assertStringContainsString( 'registration_error=notes_too_long', $this->submit_public_form( array( 'registration_notes' => str_repeat( 'x', 1001 ) ) ) );
+		$this->assertArrayNotHasKey( 1000, $GLOBALS['rytkoset_test_posts'] );
+
+		// Exactly at the limits is accepted.
+		$location = $this->submit_public_form(
+			array(
+				'registration_name'  => str_repeat( 'ä', 100 ),
+				'registration_diet'  => str_repeat( 'x', 1000 ),
+				'registration_notes' => str_repeat( 'x', 1000 ),
+			)
+		);
+		$this->assertStringContainsString( 'registration_status=success', $location );
+	}
+
+	public function test_public_form_rejects_names_that_carry_links(): void {
+		$this->event( 10 );
+
+		foreach ( array( 'Halpaa https://spam.example', 'Katso www.spam.example', 'Osta spam.example/tarjous', 'Tarjous spam.example' ) as $name ) {
+			$this->assertStringContainsString( 'registration_error=invalid_name', $this->submit_public_form( array( 'registration_name' => $name ) ), $name );
+		}
+
+		foreach ( array( 'Matti J. Meikäläinen', 'Anna-Liisa Rytkönen', 'Dr. Testi Henkilö' ) as $name ) {
+			$this->assertFalse( rytkoset_theme_event_registration_name_looks_like_link( $name ), $name );
+		}
+	}
+
+	public function test_textarea_line_break_counts_once_at_the_limit(): void {
+		$this->event( 10 );
+		$notes = str_repeat( 'a', 998 ) . "\r\nb";
+
+		$this->assertStringContainsString( 'registration_status=success', $this->submit_public_form( array( 'registration_notes' => $notes ) ) );
+		$this->assertSame( str_replace( "\r\n", "\n", $notes ), rytkoset_theme_get_event_registration_meta( 1000, 'notes' ) );
+	}
+
+	public function test_public_form_caps_submissions_per_event_across_ips(): void {
+		$this->event( 10 );
+
+		$cap = static function ( $limits, $event_id ) {
+			if ( 10 === $event_id ) {
+				$limits['limit'] = 2;
+			}
+
+			return $limits;
+		};
+		add_filter( 'rytkoset_theme_event_registration_event_rate_limit', $cap, 10, 2 );
+
+		$this->assertStringContainsString( 'registration_status=success', $this->submit_public_form( array( 'registration_email' => 'a@example.test' ), '203.0.113.41' ) );
+		$this->assertStringContainsString( 'registration_status=success', $this->submit_public_form( array( 'registration_email' => 'b@example.test' ), '203.0.113.42' ) );
+		$this->assertStringContainsString( 'registration_error=event_rate_limited', $this->submit_public_form( array( 'registration_email' => 'c@example.test' ), '203.0.113.43' ) );
+
+		remove_filter( 'rytkoset_theme_event_registration_event_rate_limit', $cap );
+
+		// A different event has its own allowance.
+		$this->assertTrue( ! rytkoset_theme_event_registration_event_is_rate_limited( 11 ) );
+	}
+
+	public function test_rejected_submissions_do_not_use_the_event_allowance(): void {
+		$this->event( 10 );
+		update_post_meta( 10, '_rytkoset_event_collect_participant_emails', 'yes' );
+
+		$cap = static function () {
+			return array(
+				'limit'  => 1,
+				'window' => HOUR_IN_SECONDS,
+			);
+		};
+		add_filter( 'rytkoset_theme_event_registration_event_rate_limit', $cap );
+
+		// Invalid additional emails are rejected before reserving a quota slot.
+		$location = $this->submit_public_form(
+			array(
+				'registration_email'             => 'a@example.test',
+				'registration_additional_emails' => 'ei-osoite',
+			),
+			'203.0.113.51'
+		);
+		$this->assertStringContainsString( 'registration_error=invalid_additional_email', $location );
+
+		$this->assertStringContainsString( 'registration_status=success', $this->submit_public_form( array( 'registration_email' => 'b@example.test' ), '203.0.113.52' ) );
+
+		remove_filter( 'rytkoset_theme_event_registration_event_rate_limit', $cap );
+	}
+
+	public function test_quota_fails_closed_while_its_lock_is_held(): void {
+		$this->assertTrue( rytkoset_theme_acquire_event_messaging_lock( 'quota_evt_reg_77', 10 ) );
+
+		$started = microtime( true );
+		$this->assertFalse( rytkoset_theme_reserve_rolling_quota( 'evt_reg_77', 5, HOUR_IN_SECONDS ) );
+		$this->assertLessThan( 5, microtime( true ) - $started );
+
+		rytkoset_theme_release_event_messaging_lock( 'quota_evt_reg_77' );
+		$this->assertTrue( rytkoset_theme_reserve_rolling_quota( 'evt_reg_77', 5, HOUR_IN_SECONDS ) );
+	}
+
+	public function test_public_form_renders_maxlength_attributes(): void {
+		$lengths = rytkoset_theme_get_event_registration_field_max_lengths();
+
+		$this->assertSame(
+			array(
+				'name'  => 100,
+				'diet'  => 1000,
+				'notes' => 1000,
+			),
+			$lengths
+		);
+	}
+
+	public function test_public_repeat_submission_returns_same_success_without_saving_or_resending(): void {
+		$this->event( 10 );
+
+		$first = $this->submit_public_form();
+		$this->assertStringContainsString( 'registration_status=success', $first );
+
+		$duplicate = $this->submit_public_form();
+		$this->assertSame( $first, $duplicate );
+		$this->assertCount( 1, get_posts( array( 'post_type' => 'event_registration' ) ) );
+		$this->assertCount( 1, $GLOBALS['rytkoset_test_mails'] );
+	}
+
+	public function test_public_registration_requires_event_password(): void {
+		$this->event( 10 );
+		get_post( 10 )->post_password = 'fixture-password';
+
+		$this->assertFalse( rytkoset_theme_event_can_show_free_registration_form( 10 ) );
+		$this->assertStringContainsString( 'registration_error=invalid_event', $this->submit_public_form() );
+		$this->assertSame( array(), get_posts( array( 'post_type' => 'event_registration' ) ) );
 	}
 
 	// --- duplicate guard --------------------------------------------------
