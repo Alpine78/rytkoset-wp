@@ -95,13 +95,14 @@ function rytkoset_theme_get_event_free_participants( $event_id, $status_filter =
  *
  * The line-item tables are shared by HPOS and legacy order storage. Find
  * matching IDs there, then let WooCommerce handle statuses and ordering.
- * @param int $product_id Linked WooCommerce product or variation ID.
+ * @param int  $product_id Linked WooCommerce product or variation ID.
+ * @param bool $refresh    Whether to bypass the request's order cache.
  * @return WC_Order[]
  */
-function rytkoset_theme_get_event_product_orders( $product_id ) {
+function rytkoset_theme_get_event_product_orders( $product_id, $refresh = false ) {
 	static $orders_by_product = array();
 
-	if ( isset( $orders_by_product[ $product_id ] ) ) {
+	if ( ! $refresh && isset( $orders_by_product[ $product_id ] ) ) {
 		return $orders_by_product[ $product_id ];
 	}
 
@@ -161,10 +162,11 @@ function rytkoset_theme_get_event_product_orders( $product_id ) {
  * for other paid events the order's billing contact is used as a single
  * participant per ordered quantity.
  *
- * @param int $event_id Event post ID.
+ * @param int  $event_id       Event post ID.
+ * @param bool $refresh_orders Whether to bypass the request's order cache.
  * @return array
  */
-function rytkoset_theme_get_event_paid_participants( $event_id ) {
+function rytkoset_theme_get_event_paid_participants( $event_id, $refresh_orders = false ) {
 	$event_id = absint( $event_id );
 
 	if ( $event_id <= 0 || ! function_exists( 'wc_get_orders' ) ) {
@@ -177,7 +179,7 @@ function rytkoset_theme_get_event_paid_participants( $event_id ) {
 		return array();
 	}
 
-	$orders = rytkoset_theme_get_event_product_orders( $product_id );
+	$orders = rytkoset_theme_get_event_product_orders( $product_id, $refresh_orders );
 
 	$rows = array();
 
@@ -295,9 +297,10 @@ function rytkoset_theme_get_event_paid_participants( $event_id ) {
  * @param int    $event_id      Event post ID.
  * @param string $status_filter Optional status filter.
  *                              Accepts a free registration status, 'paid' or '' for all.
+ * @param bool   $refresh_orders Whether to bypass the request's order cache.
  * @return array
  */
-function rytkoset_theme_get_event_participants( $event_id, $status_filter = '' ) {
+function rytkoset_theme_get_event_participants( $event_id, $status_filter = '', $refresh_orders = false ) {
 	$event_id = absint( $event_id );
 
 	if ( $event_id <= 0 ) {
@@ -314,7 +317,7 @@ function rytkoset_theme_get_event_participants( $event_id, $status_filter = '' )
 	$statuses = rytkoset_theme_get_event_registration_statuses();
 
 	if ( '' === $status_filter || 'paid' === $status_filter ) {
-		$rows = array_merge( $rows, rytkoset_theme_get_event_paid_participants( $event_id ) );
+		$rows = array_merge( $rows, rytkoset_theme_get_event_paid_participants( $event_id, $refresh_orders ) );
 	}
 
 	if ( '' !== $status_filter && isset( $statuses[ $status_filter ] ) ) {
@@ -334,10 +337,11 @@ function rytkoset_theme_get_event_participants( $event_id, $status_filter = '' )
 /**
  * Returns aggregated participant rows across all events.
  *
- * @param string $status_filter Optional status filter.
+ * @param string $status_filter  Optional status filter.
+ * @param bool   $refresh_orders Whether to bypass the request's order cache.
  * @return array
  */
-function rytkoset_theme_get_all_events_participants( $status_filter = '' ) {
+function rytkoset_theme_get_all_events_participants( $status_filter = '', $refresh_orders = false ) {
 	$events = get_posts(
 		array(
 			'post_type'      => 'rytkoset_event',
@@ -354,7 +358,7 @@ function rytkoset_theme_get_all_events_participants( $status_filter = '' ) {
 	}
 
 	foreach ( $events as $event_id ) {
-		$rows = array_merge( $rows, rytkoset_theme_get_event_participants( (int) $event_id, $status_filter ) );
+		$rows = array_merge( $rows, rytkoset_theme_get_event_participants( (int) $event_id, $status_filter, $refresh_orders ) );
 	}
 
 	return $rows;

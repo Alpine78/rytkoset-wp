@@ -135,7 +135,7 @@ ja sitten viimeiset 20 valmistunutta lähetystä:
 | Sarake | Sisältö |
 | --- | --- |
 | Aihe | Sähköpostin aihe; alla tapahtuman otsikko (tai "Kaikki tapahtumat") ja lähettäjä |
-| Tila | Tilamerkki: sininen **Jonossa, X / Y jäljellä**, vihreä **Lähetetty** tai **Valmis**, keltainen **Lähetetty** kun osa epäonnistui ja punainen **Epäonnistui** kun yksikään ei mennyt perille. Alla epäonnistuneiden ja ohitettujen (ei osoitetta) määrät, kun niitä on |
+| Tila | Tilamerkki: **Jonossa, X / Y jäljellä**, **Lähetetty**, **Valmis**, **Epäonnistui** tai **Ohitettu**. Alla epäonnistuneiden ja ohitettujen määrät, kun niitä on |
 | Vastaanottajia | Työn vastaanottajien kokonaismäärä |
 | Aika | Jonossa olevalla työllä luontiaika, valmiilla valmistumisaika |
 
@@ -193,4 +193,6 @@ Tapahtumalle erikseen käyttöön otettu lisäsähköpostikenttä laajentaa vast
 
 Lisäosoitteeseen lähetettävän viestin loppuun lisätään tieto siitä, että osoitteen antoi tapahtumaan ilmoittautunut henkilö, tapahtumaviestintään ja palautepyyntöön rajattu käyttötarkoitus, poistopyynnön vastausohje sekä tietosuojaselosteen linkki, jos sivu on määritetty WordPressissä. Tieto lisätään myös palautepyyntöihin. Lisäosoitteita ei viedä AcyMailingiin.
 
-Perutun ilmoittautumisen lisäosoitteet poistuvat aktiivisesta vastaanottajahausta; viestinnän nimenomainen **Peruttu**-suodatin toimii kuten ennenkin. Vastaanottajat tallennetaan jonotushetkellä: muutokset ilmoittautumiseen eivät päivitä jo luotua jonoa. Varmista siksi vastaanottajat ennen jonotusta. Pyydä teknistä ylläpitäjää tarkistamaan myös odottavat jonotyöt, jos osoite on poistettava jonotuksen jälkeen.
+Jonotus määrittää, mille osoitteille viesti voidaan lähettää. Jokaisen lähetettävän erän alussa jono hakee vastaanottajat uudestaan samalla tapahtuma- ja tilasuodattimella, myös **Kaikki tapahtumat** -valinnassa. Peruminen tai anonymisointi voi poistaa osoitteen erän vastaanottajista. **Peruttu**-suodattimella tarkoituksella valittu maksuttoman tapahtuman osallistuja on edelleen kelvollinen, jos osoite on tallella ja ilmoittautuminen on edelleen peruttu.
+
+Ohitetusta vastaanottajasta jää jonoon vain tilamerkintä, eikä ohitus kuluta lähetyskiintiötä. Viestin puhuttelu ja tapahtuman nimi muodostuvat erän alussa käytössä olevista tiedoista. Uusi ilmoittautuminen jonotuksen jälkeen ei lisää osoitetta aiempaan viestiin.

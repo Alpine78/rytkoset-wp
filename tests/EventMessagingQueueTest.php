@@ -1,6 +1,6 @@
 <?php
 /**
- * Tests for the event messaging queue locks and queue processing (#747).
+ * Tests for event messaging queue locks, delivery and recipient eligibility.
  *
  * @package Rytkoset\Tests
  */
@@ -28,16 +28,40 @@ final class EventMessagingQueueTest extends Rytkoset_Theme_Test_Case {
 	}
 
 	/**
+	 * Adds a free registration to an event's messaging audience.
+	 */
+	private function register_free( string $email, int $event_id = 10 ): int {
+		if ( ! get_post( $event_id ) ) {
+			rytkoset_test_register_post( $event_id, 'rytkoset_event', 'Tapahtuma ' . $event_id );
+		}
+
+		$keys = rytkoset_theme_get_event_registration_meta_keys();
+
+		return wp_insert_post(
+			array(
+				'post_type'   => 'event_registration',
+				'post_status' => 'publish',
+				'post_title'  => 'Ilmoittautuminen',
+				'meta_input'  => array(
+					$keys['event_id'] => (string) $event_id,
+					$keys['status']   => 'confirmed',
+					$keys['email']    => $email,
+					$keys['name']     => 'Osallistuja',
+				),
+			)
+		);
+	}
+
+	/**
 	 * Queues a job for the given number of recipients and returns its ID.
 	 */
 	private function enqueue( string $subject, int $recipient_count, string $prefix = 'vastaanottaja' ): string {
 		$recipients = array();
 
 		for ( $i = 1; $i <= $recipient_count; $i++ ) {
-			$recipients[] = array(
-				'email' => $prefix . $i . '@example.test',
-				'name'  => 'Nimi ' . $i,
-			);
+			$email = $prefix . $i . '@example.test';
+			$this->register_free( $email );
+			$recipients[] = array( 'email' => $email );
 		}
 
 		return rytkoset_theme_enqueue_event_messaging_job(
@@ -62,6 +86,97 @@ final class EventMessagingQueueTest extends Rytkoset_Theme_Test_Case {
 	private function on_mail( callable $callback ): void {
 		$this->mail_filter = $callback;
 		add_filter( 'pre_wp_mail', $this->mail_filter, 10, 2 );
+	}
+
+	public function test_all_events_job_skips_cancelled_and_anonymized_registrations(): void {
+		$cancelled = $this->register_free( 'cancelled@example.test' );
+		$erased    = $this->register_free( 'erased@example.test', 20 );
+		$active    = $this->register_free( 'active@example.test', 20 );
+		$keys      = rytkoset_theme_get_event_registration_meta_keys();
+		update_post_meta( $erased, $keys['additional_emails'], array( 'extra@example.test' ) );
+
+		$result = rytkoset_theme_get_event_messaging_recipients( 0 );
+		$this->assertCount( 4, $result['recipients'] );
+		rytkoset_theme_enqueue_event_messaging_job(
+			array(
+				'event_id'   => 0,
+				'recipients' => $result['recipients'],
+				'subject'    => 'Tiedote',
+				'body'       => 'Hei {nimi}!',
+			)
+		);
+
+		update_post_meta( $cancelled, $keys['status'], 'cancelled' );
+		$this->assertTrue( rytkoset_theme_anonymize_event_registration( $erased ) );
+		update_post_meta( $active, $keys['name'], 'Päivitetty nimi' );
+		$this->register_free( 'new@example.test', 20 );
+
+		rytkoset_theme_process_event_messaging_queue();
+
+		$this->assertSame( array( 'active@example.test' ), $this->sent_to() );
+		$this->assertSame( 'Hei Päivitetty nimi!', $GLOBALS['rytkoset_test_mails'][0]['message'] );
+		$this->assertCount( 1, rytkoset_theme_get_event_messaging_send_attempts() );
+		$this->assertSame( 3, rytkoset_theme_get_event_messaging_log( 1 )[0]['skipped_count'] );
+		$this->assertSame( array(), rytkoset_theme_get_event_messaging_queue() );
+	}
+
+	public function test_paid_event_job_checks_current_orders_and_participant_addresses(): void {
+		$event_id = 768;
+		$product  = rytkoset_test_register_product( 7681, 'publish', 'Maksullinen tapahtuma', array( '_rytkoset_registration_mode' => 'event_participants' ) );
+		rytkoset_test_register_post( $event_id, 'rytkoset_event', 'Maksullinen tapahtuma' );
+		update_post_meta( $event_id, rytkoset_theme_get_event_product_meta_key(), $product->get_id() );
+		update_post_meta( $event_id, '_rytkoset_event_collect_participant_emails', 'yes' );
+
+		foreach ( array( 7682 => 'cancelled@example.test', 7683 => 'erased@example.test', 7684 => 'active@example.test' ) as $id => $email ) {
+			$order         = new WC_Order();
+			$order->id     = $id;
+			$order->status = 'completed';
+			$order->items  = array( new Rytkoset_Test_Order_Item( $product ) );
+			$order->meta   = array(
+				'_wc_other/rytkoset/participant_1_name'  => 'Osallistuja',
+				'_wc_other/rytkoset/participant_1_email' => $email,
+			);
+			rytkoset_theme_snapshot_paid_event_order_items( $order );
+			$GLOBALS['rytkoset_test_orders'][ $id ] = $order;
+		}
+		$GLOBALS['wpdb']->get_col_result = array( 7682, 7683, 7684 );
+
+		$result = rytkoset_theme_get_event_messaging_recipients( $event_id, 'paid' );
+		$this->assertCount( 3, $result['recipients'] );
+		rytkoset_theme_enqueue_event_messaging_job(
+			array(
+				'event_id'      => $event_id,
+				'status_filter' => 'paid',
+				'recipients'    => $result['recipients'],
+				'subject'       => 'Tiedote',
+				'body'          => 'Hei {nimi}!',
+			)
+		);
+
+		$cancelled         = clone $GLOBALS['rytkoset_test_orders'][7682];
+		$cancelled->status = 'cancelled';
+		$GLOBALS['rytkoset_test_orders'][7682] = $cancelled;
+		$erased = clone $GLOBALS['rytkoset_test_orders'][7683];
+		$GLOBALS['rytkoset_test_orders'][7683] = $erased;
+		$this->assertTrue( rytkoset_theme_erase_paid_event_participant_data( 'erased@example.test' )['items_removed'] );
+
+		rytkoset_theme_process_event_messaging_queue();
+
+		$this->assertSame( array( 'active@example.test' ), $this->sent_to() );
+		$this->assertSame( 2, rytkoset_theme_get_event_messaging_log( 1 )[0]['skipped_count'] );
+	}
+
+	public function test_skipped_recipient_loses_contact_data_and_uses_no_send_attempt(): void {
+		$this->enqueue( 'Tiedote', 2 );
+		$job = rytkoset_theme_get_event_messaging_queue()[0];
+
+		$this->assertTrue( rytkoset_theme_anonymize_event_registration( 1000 ) );
+
+		$result = rytkoset_theme_process_event_messaging_job( $job, 1, array() );
+
+		$this->assertSame( array( 'status' => 'skipped' ), $result['job']['recipients'][0] );
+		$this->assertSame( array( 'vastaanottaja2@example.test' ), $this->sent_to() );
+		$this->assertCount( 1, $result['attempts'] );
 	}
 
 	public function test_lock_is_exclusive_until_released(): void {

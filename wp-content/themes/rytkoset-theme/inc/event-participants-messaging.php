@@ -14,16 +14,24 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Falls back to contact_email and contact_name together when the participant's own email is empty.
  * Returns also a count of rows that were skipped because no usable address was found.
  *
- * @param int    $event_id      Event ID or 0 for all events.
- * @param string $status_filter Optional status filter.
+ * @param int    $event_id       Event ID or 0 for all events.
+ * @param string $status_filter  Optional status filter.
+ * @param bool   $refresh_orders Whether to bypass the request's order cache.
  * @return array{recipients: array<string, array{name: string, event_title: string}>, skipped: int}
  */
-function rytkoset_theme_get_event_messaging_recipients( $event_id, $status_filter = '' ) {
+function rytkoset_theme_get_event_messaging_recipients( $event_id, $status_filter = '', $refresh_orders = false ) {
 	$event_id = absint( $event_id );
 
+	if ( $event_id > 0 && ( 'rytkoset_event' !== get_post_type( $event_id ) || 'trash' === get_post_status( $event_id ) ) ) {
+		return array(
+			'recipients' => array(),
+			'skipped'    => 0,
+		);
+	}
+
 	$rows = $event_id > 0
-		? rytkoset_theme_get_event_participants( $event_id, $status_filter )
-		: rytkoset_theme_get_all_events_participants( $status_filter );
+		? rytkoset_theme_get_event_participants( $event_id, $status_filter, $refresh_orders )
+		: rytkoset_theme_get_all_events_participants( $status_filter, $refresh_orders );
 
 	// Never message a cancelled/refunded/failed order, and never message a
 	// cancelled free registration unless the admin explicitly picked the
@@ -678,8 +686,8 @@ function rytkoset_theme_append_completed_event_messaging_job_to_log( $job ) {
 function rytkoset_theme_send_event_messaging_recipient( $job, $recipient, $headers, $feedback_link ) {
 	$message = rytkoset_theme_personalize_event_message(
 		(string) ( $job['body'] ?? '' ),
-		(string) ( $recipient['name'] ?? '' ),
-		(string) ( $recipient['event_title'] ?? '' ),
+		sanitize_text_field( (string) ( $recipient['name'] ?? '' ) ),
+		sanitize_text_field( (string) ( $recipient['event_title'] ?? '' ) ),
 		$feedback_link
 	);
 
@@ -718,6 +726,8 @@ function rytkoset_theme_process_event_messaging_job( $job, $available, $attempts
 		? rytkoset_theme_get_event_feedback_public_url( (int) ( $job['event_id'] ?? 0 ) )
 		: '';
 
+	$current_recipients = null;
+
 	foreach ( $recipients as $index => $recipient ) {
 		if ( $available <= 0 ) {
 			break;
@@ -736,8 +746,23 @@ function rytkoset_theme_process_event_messaging_job( $job, $available, $attempts
 			continue;
 		}
 
+		// Rebuild the audience at the start of each sending batch. The stored
+		// addresses still define who was selected when the job was queued.
+		if ( null === $current_recipients ) {
+			$audience           = rytkoset_theme_get_event_messaging_recipients( (int) ( $job['event_id'] ?? 0 ), (string) ( $job['status_filter'] ?? '' ), true );
+			$current_recipients = $audience['recipients'];
+		}
+
+		$current_recipient = $current_recipients[ strtolower( $email ) ] ?? null;
+
+		if ( null === $current_recipient ) {
+			$recipients[ $index ] = array( 'status' => 'skipped' );
+			$job['skipped_count'] = (int) ( $job['skipped_count'] ?? 0 ) + 1;
+			continue;
+		}
+
 		$attempts[] = time();
-		$ok         = rytkoset_theme_send_event_messaging_recipient( $job, $recipient, $headers, $feedback_link );
+		$ok         = rytkoset_theme_send_event_messaging_recipient( $job, $current_recipient, $headers, $feedback_link );
 		$sent_at    = current_time( 'mysql' );
 
 		if ( $ok ) {
@@ -921,12 +946,20 @@ function rytkoset_theme_get_event_messaging_overview_rows( $queue, $log ) {
 
 		$sent   = (int) ( $entry['sent_count'] ?? 0 );
 		$failed = (int) ( $entry['failed_count'] ?? 0 );
+		$label  = __( 'Lähetetty', 'rytkoset-theme' );
+		$style  = $failed > 0 ? 'warning' : 'success';
+
+		if ( 0 === $sent ) {
+			$label = $failed > 0 ? __( 'Epäonnistui', 'rytkoset-theme' ) : __( 'Ohitettu', 'rytkoset-theme' );
+			$style = $failed > 0 ? 'error' : 'neutral';
+		}
+
 		$rows[] = array(
 			'subject'      => (string) ( $entry['subject'] ?? '' ),
 			'event_title'  => (string) ( $entry['event_title'] ?? '' ),
 			'sender_name'  => (string) ( $entry['sender_name'] ?? '' ),
-			'status_label' => $failed > 0 && 0 === $sent ? __( 'Epäonnistui', 'rytkoset-theme' ) : __( 'Lähetetty', 'rytkoset-theme' ),
-			'variant'      => $failed > 0 ? ( 0 === $sent ? 'error' : 'warning' ) : 'success',
+			'status_label' => $label,
+			'variant'      => $style,
 			'recipients'   => $sent + $failed,
 			'sent'         => $sent,
 			'failed'       => $failed,
