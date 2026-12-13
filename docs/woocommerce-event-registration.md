@@ -31,6 +31,8 @@ Osallistujat ja heidän mahdolliset omat osoitteensa löytyvät tilauksen **Tapa
 
 Osallistujakytkimen poistaminen tuotteelta lopettaa uusien osallistujatietojen keruun. Jo tallennetun uuden tilauksen osallistujat säilyvät luettavina, koska tilausriville tallennetaan ostohetken ilmoittautumistapa. Käytä määräpäivää tai tuotteen saatavuutta ilmoittautumisen sulkemiseen: kytkimen poistaminen ei sulje tavallisen tuotteen myyntiä.
 
+Privacy Tools -viennin ja -poiston tilaushaku käyttää yhtä `meta_key IN (...)` -ehtoa osallistujien sähköpostikentille (#768). Aiempi yksi ehto kenttää kohden liitti HPOS-tilausten metataulun kymmenesti, ja kysely kesti paikallisessa 60 tilauksen kannassa yli kolme minuuttia; nyt se kestää millisekunteja.
+
 Järjestäjäviestien vastaanottajat asetetaan tapahtumalle. Katso [järjestäjäilmoitukset](#järjestäjäilmoitukset). Osallistujan oma osoite toimii tapahtumaviestinnän ja palautepyynnön vastaanottajaosoitteena. Se ei laajenna WooCommercen tilausvahvistusten vastaanottajajoukkoa eikä lisää ketään uutiskirjeeseen; ostajalle lähtevä tilausvahvistus voi silti näyttää kassalla annetut osallistujatiedot. Privacy Tools löytää osallistujan oman osoitteen ja vie tai anonymisoi vain hänen osallistujarivinsä; ostajan tilaus- ja laskutustiedot säilyvät WooCommercen säilytyskäytännön mukaisesti. #261:n laajempi WooCommerce-tietoinventaario on edelleen erillinen työ.
 
 ## Ilmoittautumisen sulkeminen ja jälkihoito

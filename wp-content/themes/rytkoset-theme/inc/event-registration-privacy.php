@@ -19,12 +19,15 @@ function rytkoset_theme_get_anonymized_event_registration_name() {
 /**
  * Returns registration IDs for a given participant email.
  *
- * @param string $email    Participant email address.
- * @param int    $page     Result page.
- * @param int    $per_page Results per page.
+ * Results are in ascending ID order so repeated reads see the same rows first.
+ *
+ * @param string $email       Participant email address.
+ * @param int    $page        Result page.
+ * @param int    $per_page    Results per page.
+ * @param int[]  $exclude_ids Optional. Registration IDs to leave out (#768).
  * @return int[]
  */
-function rytkoset_theme_get_event_registration_ids_by_email( $email, $page = 1, $per_page = 50 ) {
+function rytkoset_theme_get_event_registration_ids_by_email( $email, $page = 1, $per_page = 50, $exclude_ids = array() ) {
 	$email    = strtolower( sanitize_email( $email ) );
 	$page     = max( 1, absint( $page ) );
 	$per_page = max( 1, absint( $per_page ) );
@@ -41,6 +44,9 @@ function rytkoset_theme_get_event_registration_ids_by_email( $email, $page = 1, 
 			'post_status'            => 'any',
 			'posts_per_page'         => $per_page,
 			'offset'                 => ( $page - 1 ) * $per_page,
+			'orderby'                => 'ID',
+			'order'                  => 'ASC',
+			'post__not_in'           => array_values( array_filter( array_map( 'absint', (array) $exclude_ids ) ) ),
 			'fields'                 => 'ids',
 			'no_found_rows'          => true,
 			'update_post_meta_cache' => false,
@@ -127,17 +133,80 @@ function rytkoset_theme_anonymize_event_registration( $registration_id ) {
 	}
 
 	update_post_meta( $registration_id, $meta_keys['name'], $anonymized_name );
-	delete_post_meta( $registration_id, $meta_keys['email'] );
-	delete_post_meta( $registration_id, $meta_keys['additional_emails'] );
-	delete_post_meta( $registration_id, $meta_keys['diet'] );
-	delete_post_meta( $registration_id, $meta_keys['notes'] );
+
 	// The free-text personal-data source can name the participant or a third party
 	// (e.g. a guardian), so it is cleared with the other personal fields. The
 	// coded source/informing keys are non-personal operational metadata and stay.
-	delete_post_meta( $registration_id, $meta_keys['personal_data_source'] );
+	$personal_keys = array( 'email', 'additional_emails', 'diet', 'notes', 'personal_data_source' );
+
+	foreach ( $personal_keys as $key ) {
+		delete_post_meta( $registration_id, $meta_keys[ $key ] );
+	}
+
+	// Write the completion marker only after reading back that the personal data is
+	// gone (#768): a delete that returns false may simply mean the value was absent,
+	// while a failed write must leave the row for the next run.
+	if ( (string) get_post_meta( $registration_id, $meta_keys['name'], true ) !== $anonymized_name ) {
+		return false;
+	}
+
+	foreach ( $personal_keys as $key ) {
+		if ( ! empty( get_post_meta( $registration_id, $meta_keys[ $key ], true ) ) ) {
+			return false;
+		}
+	}
+
 	update_post_meta( $registration_id, $meta_keys['anonymized_at'], current_time( 'mysql' ) );
 
 	return true;
+}
+
+/**
+ * Returns true when a registration still stores an email address (#768).
+ *
+ * @param int    $registration_id Registration post ID.
+ * @param string $email           Lowercase email address.
+ * @return bool
+ */
+function rytkoset_theme_event_registration_references_email( $registration_id, $email ) {
+	$primary = strtolower( (string) rytkoset_theme_get_event_registration_meta( $registration_id, 'email' ) );
+
+	return $primary === $email || in_array( $email, array_map( 'strtolower', rytkoset_theme_get_event_registration_additional_emails( $registration_id ) ), true );
+}
+
+/**
+ * Removes one email address from a registration (#768).
+ *
+ * The participant's own registration is anonymized; on someone else's registration
+ * only the address is removed from the additional participant emails. Success is
+ * judged by reading the row back, not by the write functions' return values.
+ *
+ * @param int    $registration_id Registration post ID.
+ * @param string $email           Lowercase email address.
+ * @return bool True when the row no longer stores the address.
+ */
+function rytkoset_theme_erase_event_registration_email( $registration_id, $email ) {
+	if ( strtolower( (string) rytkoset_theme_get_event_registration_meta( $registration_id, 'email' ) ) === $email ) {
+		rytkoset_theme_anonymize_event_registration( $registration_id );
+	} else {
+		$keys   = rytkoset_theme_get_event_registration_meta_keys();
+		$emails = array_values(
+			array_filter(
+				rytkoset_theme_get_event_registration_additional_emails( $registration_id ),
+				static function ( $address ) use ( $email ) {
+					return strtolower( (string) $address ) !== $email;
+				}
+			)
+		);
+
+		if ( empty( $emails ) ) {
+			delete_post_meta( $registration_id, $keys['additional_emails'] );
+		} else {
+			update_post_meta( $registration_id, $keys['additional_emails'], $emails );
+		}
+	}
+
+	return ! rytkoset_theme_event_registration_references_email( $registration_id, $email );
 }
 
 /**
@@ -308,33 +377,39 @@ function rytkoset_theme_erase_event_registration_personal_data( $email_address, 
 	unset( $page );
 	$email_address = strtolower( sanitize_email( $email_address ) );
 
-	$per_page         = 50;
-	$registration_ids = rytkoset_theme_get_event_registration_ids_by_email( $email_address, 1, $per_page );
-	$removed          = 0;
-	$retained         = 0;
-	$messages         = array();
+	$per_page = 50;
+	$removed  = 0;
+	$retained = 0;
+	$messages = array();
+	$failed   = array();
 
-	foreach ( $registration_ids as $registration_id ) {
-		if ( strtolower( rytkoset_theme_get_event_registration_meta( $registration_id, 'email' ) ) !== strtolower( $email_address ) ) {
-			$keys   = rytkoset_theme_get_event_registration_meta_keys();
-			$emails = rytkoset_theme_get_event_registration_additional_emails( $registration_id );
-			$emails = array_values( array_diff( $emails, array( strtolower( $email_address ) ) ) );
-			$ok     = empty( $emails )
-				? delete_post_meta( $registration_id, $keys['additional_emails'] )
-				: update_post_meta( $registration_id, $keys['additional_emails'], $emails );
-			if ( $ok ) {
+	// Processed rows drop out of the email match, so every call reads from the start.
+	// Rows that keep failing would otherwise fill every page and the eraser would never
+	// finish (#768): within one call they are excluded and the traversal continues until
+	// a batch makes progress or the matching rows run out. Each unfinished call removes
+	// at least one row, so the eraser always ends.
+	do {
+		$registration_ids = rytkoset_theme_get_event_registration_ids_by_email( $email_address, 1, $per_page, $failed );
+		$batch_removed    = 0;
+
+		foreach ( $registration_ids as $registration_id ) {
+			if ( rytkoset_theme_erase_event_registration_email( $registration_id, $email_address ) ) {
 				++$removed;
-			} else {
-				++$retained;
+				++$batch_removed;
+				continue;
 			}
-			continue;
-		}
-		if ( rytkoset_theme_anonymize_event_registration( $registration_id ) ) {
-			++$removed;
-			continue;
+
+			++$retained;
+			$failed[] = (int) $registration_id;
 		}
 
-		++$retained;
+		$exhausted = count( $registration_ids ) < $per_page;
+	} while ( ! $exhausted && 0 === $batch_removed );
+
+	// Only the final call has seen every row that still matches, so its count is the
+	// total that could not be erased; earlier calls would report the same rows again.
+	if ( ! $exhausted ) {
+		$retained = 0;
 	}
 
 	if ( $removed > 0 ) {
@@ -359,7 +434,7 @@ function rytkoset_theme_erase_event_registration_personal_data( $email_address, 
 		'items_removed'  => $removed > 0,
 		'items_retained' => $retained > 0,
 		'messages'       => $messages,
-		'done'           => count( $registration_ids ) < $per_page,
+		'done'           => $exhausted,
 	);
 }
 
