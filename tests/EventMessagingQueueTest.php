@@ -431,4 +431,73 @@ final class EventMessagingQueueTest extends Rytkoset_Theme_Test_Case {
 		$this->assertCount( 1, rytkoset_theme_get_event_messaging_send_attempts() );
 		$this->assertSame( array(), rytkoset_theme_get_event_messaging_queue() );
 	}
+
+	public function test_log_stores_no_message_body_and_keeps_only_allowlisted_fields(): void {
+		$this->enqueue( 'Tiedote', 1 );
+
+		$this->assertArrayNotHasKey( 'body_preview', rytkoset_theme_get_event_messaging_queue()[0] );
+
+		rytkoset_theme_process_event_messaging_queue();
+
+		$stored = get_option( rytkoset_theme_get_event_messaging_log_option_key() );
+		$this->assertCount( 1, $stored );
+		$this->assertArrayNotHasKey( 'body_preview', $stored[0] );
+		$this->assertSame( array(), array_diff( array_keys( $stored[0] ), rytkoset_theme_get_event_messaging_log_fields() ) );
+	}
+
+	public function test_log_entries_expire_after_retention_even_without_new_sends(): void {
+		$GLOBALS['rytkoset_test_now'] = '2026-12-01 12:00:00';
+
+		update_option(
+			rytkoset_theme_get_event_messaging_log_option_key(),
+			array(
+				array(
+					'id'           => 'vanha',
+					'timestamp'    => '2026-05-01 10:00:00',
+					'subject'      => 'Vanha',
+					'body_preview' => 'Hei Maija, ...',
+				),
+				array(
+					'id'           => 'uusi',
+					'timestamp'    => '2026-11-01 10:00:00',
+					'subject'      => 'Uusi',
+					'body_preview' => 'Hei Matti, ...',
+				),
+				array(
+					'id'      => 'ei-aikaa',
+					'subject' => 'Ilman aikaleimaa',
+				),
+			)
+		);
+
+		// Reads hide expired entries immediately.
+		$this->assertSame( array( 'uusi' ), array_column( rytkoset_theme_get_event_messaging_log( 10 ), 'id' ) );
+
+		// The daily cron removes them and the legacy preview from storage.
+		do_action( 'rytkoset_theme_event_registration_anonymization' );
+
+		$stored = get_option( rytkoset_theme_get_event_messaging_log_option_key() );
+		$this->assertSame( array( 'uusi' ), array_column( $stored, 'id' ) );
+		$this->assertArrayNotHasKey( 'body_preview', $stored[0] );
+
+		// Once everything has expired the option is removed.
+		$GLOBALS['rytkoset_test_now'] = '2027-06-01 12:00:00';
+		rytkoset_theme_prune_event_messaging_log();
+		$this->assertFalse( get_option( rytkoset_theme_get_event_messaging_log_option_key() ) );
+	}
+
+	public function test_log_keeps_at_most_fifty_entries(): void {
+		for ( $i = 0; $i < 55; $i++ ) {
+			rytkoset_theme_append_event_messaging_log(
+				array(
+					'id'        => 'msg_' . $i,
+					'timestamp' => current_time( 'mysql' ),
+				)
+			);
+		}
+
+		$stored = get_option( rytkoset_theme_get_event_messaging_log_option_key() );
+		$this->assertCount( 50, $stored );
+		$this->assertSame( 'msg_5', $stored[0]['id'] );
+	}
 }

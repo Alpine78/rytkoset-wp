@@ -129,6 +129,68 @@ final class PaidEventRegistrationTest extends Rytkoset_Theme_Test_Case {
 		$this->assertInstanceOf( WP_Error::class, rytkoset_theme_validate_paid_event_participant_email( rytkoset_theme_sanitize_paid_event_participant_email( 'foo<script>@example.test' ), array( 'label' => 'Osallistuja 2: sähköposti' ) ) );
 	}
 
+	public function test_participant_fields_have_server_side_limits_and_field_specific_errors(): void {
+		$name_2 = array(
+			'id'    => 'rytkoset/participant_2_name',
+			'label' => 'Osallistuja 2: nimi',
+		);
+		$diet_3 = array(
+			'id'    => 'rytkoset/participant_3_diet',
+			'label' => 'Osallistuja 3: ruokarajoitteet tai allergiat',
+		);
+
+		$this->assertNull( rytkoset_theme_validate_paid_event_participant_text( str_repeat( 'ä', 200 ), $name_2 ) );
+
+		$name_error = rytkoset_theme_validate_paid_event_participant_text( str_repeat( 'ä', 201 ), $name_2 );
+		$diet_error = rytkoset_theme_validate_paid_event_participant_text( str_repeat( 'x', 201 ), $diet_3 );
+
+		$this->assertInstanceOf( WP_Error::class, $name_error );
+		$this->assertInstanceOf( WP_Error::class, $diet_error );
+		$this->assertSame( 'Kenttä ”Osallistuja 2: nimi” on liian pitkä. Enimmäispituus on 200 merkkiä.', $name_error->get_error_message() );
+		// Distinct codes keep each error attached to its own field when WooCommerce merges them.
+		$this->assertNotSame( $name_error->get_error_code(), $diet_error->get_error_code() );
+
+		$email_1 = array(
+			'id'    => 'rytkoset/participant_1_email',
+			'label' => 'Osallistuja 1: sähköposti',
+		);
+		$email_4 = array(
+			'id'    => 'rytkoset/participant_4_email',
+			'label' => 'Osallistuja 4: sähköposti',
+		);
+		$long    = str_repeat( 'a', 64 ) . '@' . str_repeat( 'b', 186 ) . '.test';
+
+		$this->assertSame( 256, strlen( $long ) );
+		$this->assertInstanceOf( WP_Error::class, rytkoset_theme_validate_paid_event_participant_email( $long, $email_1 ) );
+		$this->assertNotSame(
+			rytkoset_theme_validate_paid_event_participant_email( 'ei-osoite', $email_1 )->get_error_code(),
+			rytkoset_theme_validate_paid_event_participant_email( 'ei-osoite', $email_4 )->get_error_code()
+		);
+	}
+
+	public function test_dev_organizer_failure_note_omits_message_and_transport_details(): void {
+		$GLOBALS['rytkoset_test_environment_type'] = 'development';
+
+		$order     = new WC_Order();
+		$order->id = 91;
+		rytkoset_test_register_post( 12, 'rytkoset_event', 'Sukujuhla' );
+
+		$error = new WP_Error( 'wp_mail_failed', 'Invalid address: (to): maija.meikalainen@example.test' );
+		rytkoset_theme_add_event_organizer_notification_debug_note( $order, 12, $error, 2 );
+
+		$note = implode( "\n", $order->notes );
+		$this->assertStringContainsString( 'Tapahtuma: Sukujuhla', $note );
+		$this->assertStringContainsString( 'Virhekoodit: wp_mail_failed', $note );
+		$this->assertStringContainsString( 'Vastaanottajia: 2', $note );
+		$this->assertStringNotContainsString( 'example.test', $note );
+
+		// Production never writes the debug note.
+		$GLOBALS['rytkoset_test_environment_type'] = 'production';
+		$order->notes                              = array();
+		rytkoset_theme_add_event_organizer_notification_debug_note( $order, 12, $error, 2 );
+		$this->assertSame( array(), $order->notes );
+	}
+
 	public function test_paid_participant_email_stays_with_its_order_position(): void {
 		$enabled = new WC_Product( array( '_rytkoset_registration_mode' => 'event_participants' ), 901 );
 		rytkoset_test_register_post( 81, 'rytkoset_event', 'Maksullinen tapahtuma' );

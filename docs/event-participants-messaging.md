@@ -143,6 +143,8 @@ Kapealla näytöllä taulukon rivit näkyvät kortteina sarakeotsikoineen.
 
 Lokia tallennetaan max 50 viimeisintä merkintää WordPressin option-taulukkoon avaimella `rytkoset_event_messaging_log`. Vanhin merkintä poistuu, kun uusi tulee tilalle (FIFO).
 
+**Lokin sisältö ja säilytys (#768):** loki palvelee vain viimeaikaisten lähetysten selvittämistä. Merkintään tallennetaan aihe, tapahtuma, vastaanottajajoukon suodatin, lähettäjä, aikaleimat ja lähetettyjen, epäonnistuneiden ja ohitettujen määrät. Viestin tekstiä ei tallenneta lokiin eikä jonotyöhön esikatseluna, koska sitä ei näytetä ja se voi sisältää henkilötietoja. Merkintä säilyy 180 päivää valmistumisesta (suodatin `rytkoset_theme_event_messaging_log_retention_days`). Vanhentuneet merkinnät piilotetaan heti ja poistetaan päivittäisessä anonymisointiajossa (`rytkoset_theme_prune_event_messaging_log()`), myös silloin kun uusia viestejä ei lähetetä. Sama ajo poistaa vanhoista merkinnöistä aiemmin tallennetun esikatselun. Jonotyö säilyttää viestin tekstin ja vastaanottajat, kunnes koko työ on käsitelty.
+
 ### Palautekysely-osio (#666)
 
 Kun yksittäinen tapahtuma on valittuna (ei `Kaikki tapahtumat`), tapahtuman
