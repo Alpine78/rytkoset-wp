@@ -355,6 +355,8 @@ kesken kassan tai tilauksen tilasiirtymän. Toteutus on moduulissa
 
 Maksuttomat `event_registration`-ilmoittautumiset ovat mukana WordPressin Privacy Tools -viennissä ja poistopyynnössä sähköpostiosoitteen perusteella. Poistopyyntö anonymisoi ilmoittautumisen: nimi korvataan arvolla `Anonymisoitu osallistuja`, sähköposti, ruokarajoitteet, lisätiedot ja käsin lisätyn tietueen henkilötiedon lähde poistetaan, mutta tapahtumaviittaus, status ja koodatut lähde-/informointikentät säilytetään raportointia varten. Yksittäisen tapahtuman maksuttomat ilmoittautumiset voi anonymisoida myös adminissa kohdassa `Tapahtumat > Osallistujat`, kun tapahtuma on valittuna.
 
+**Poiston onnistuminen ja sivutus (#768):** anonymisointi kirjoittaa merkinnän `_rytkoset_registration_anonymized_at` vasta, kun henkilötiedot on luettu takaisin ja todettu poistetuiksi. Muuten rivi jää seuraavalle ajolle. Poistopyyntö lukee rivit ID-järjestyksessä aina alusta, koska käsitellyt rivit eivät enää täsmää osoitteeseen. Jos rivejä ei voida käsitellä, ne ohitetaan saman kutsun aikana ja käsittely jatkuu seuraaviin riveihin, joten jokainen kesken jäävä kutsu poistaa vähintään yhden rivin ja pyyntö päättyy aina. Käsittelemättä jääneiden määrä ilmoitetaan viimeisessä kutsussa. Maksullisten tapahtumien osallistujatietojen poisto toimii samoin; se poistaa osoitteen jokaisesta osallistujarivistä, jossa osoite on tallennettuna, vaikka tilausrivit olisivat muuttuneet.
+
 #### Neutraali `post_name` (#748)
 
 WordPress johtaa julkaistun tietueen `post_name`-kentän otsikosta, ja
@@ -420,6 +422,7 @@ päivämäärä ei oikeuta anonymisointiin; jo käsitellyt rivit rajataan pois
 `_rytkoset_registration_anonymized_at NOT EXISTS` -metaehdolla.
 
 - Ajo käy läpi maksuttomat `event_registration`-tietueet, joita ei ole vielä anonymisoitu, ja anonymisoi ne samalla #250:n polulla (`rytkoset_theme_anonymize_event_registration()`), kun tapahtumapäivästä on kulunut yli 12 kuukautta. Kynnys lasketaan tapahtumapäivän lopusta, ja se on säädettävissä suodattimella `rytkoset_theme_event_registration_anonymization_months` (oletus 12).
+- Rivi saa anonymisointimerkinnän vain, kun sen henkilötiedot on todettu poistetuiksi (#768). Epäonnistunut rivi yritetään uudelleen seuraavassa päivittäisessä ajossa.
 - Ajo on **idempotentti**: jo anonymisoidut rivit ohitetaan (niillä on `_rytkoset_registration_anonymized_at`), joten uudelleenajo ei kosketa niitä eikä riko tai toista rekisteröidyn pyynnöstä tehtyä anonymisointia. Manuaalinen työkalu ja Privacy Tools -polut toimivat ennallaan.
 - Ajon tulos kirjataan kevyesti optioon `rytkoset_event_registration_anonymization` (aikaleima, viimeisimmän ajon määrä, kumulatiivinen määrä ja päivämäärää vailla olevien tapahtumien ID:t) — **ei koskaan henkilötietoja**.
 - Jos tapahtumalta puuttuu kelvollinen päivämäärä, sen ilmoittautumisia ei voida anonymisoida ajastetusti. Ne ohitetaan ja tapahtumat raportoidaan ylläpitäjälle admin-ilmoituksella (`edit_others_event_registrations`), jossa on linkit tapahtumien muokkaukseen päivämäärän lisäämistä varten.

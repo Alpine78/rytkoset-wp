@@ -5,23 +5,33 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-/** Finds orders with an explicitly supplied participant address. */
-function rytkoset_theme_get_paid_event_orders_by_participant_email( $email, $page = 1, $per_page = 50 ) {
+/** Finds orders with an explicitly supplied participant address, in ascending ID order. */
+function rytkoset_theme_get_paid_event_orders_by_participant_email( $email, $page = 1, $per_page = 50, $exclude_ids = array() ) {
 	$email = sanitize_email( $email );
 	if ( ! is_email( $email ) || ! function_exists( 'wc_get_orders' ) ) {
 		return array();
 	}
-	$meta_query = array( 'relation' => 'OR' );
+	$keys = array();
 	for ( $index = 1; $index <= rytkoset_theme_get_paid_event_max_participants(); $index++ ) {
-		$meta_query[] = array(
-			'key'   => sprintf( '_wc_other/rytkoset/participant_%d_email', $index ),
-			'value' => $email,
-		);
+		$keys[] = sprintf( '_wc_other/rytkoset/participant_%d_email', $index );
 	}
+	// One clause with a key list becomes a single `meta_key IN (...)` join. An OR of one
+	// clause per key made HPOS join the meta table ten times, which grows combinatorially
+	// with each order's meta rows and could keep a privacy request running for minutes (#768).
+	$meta_query = array(
+		array(
+			'key'     => $keys,
+			'value'   => $email,
+			'compare' => '=',
+		),
+	);
 	return wc_get_orders(
 		array(
 			'limit'      => max( 1, absint( $per_page ) ),
 			'page'       => max( 1, absint( $page ) ),
+			'orderby'    => 'ID',
+			'order'      => 'ASC',
+			'exclude'    => array_values( array_filter( array_map( 'absint', (array) $exclude_ids ) ) ),
 			'meta_query' => $meta_query, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
 		)
 	);
@@ -110,29 +120,91 @@ function rytkoset_theme_register_paid_event_privacy_eraser( $erasers ) {
 }
 add_filter( 'wp_privacy_personal_data_erasers', 'rytkoset_theme_register_paid_event_privacy_eraser' );
 
-/** Anonymizes only matching participant fields; the order and buyer data remain intact. */
-function rytkoset_theme_erase_paid_event_participant_data( $email, $page = 1 ) {
-	unset( $page );
-	$orders  = rytkoset_theme_get_paid_event_orders_by_participant_email( $email );
-	$removed = false;
-	foreach ( $orders as $order ) {
-		$matches = rytkoset_theme_get_paid_event_matching_participants( $order, $email );
-		foreach ( array_keys( $matches ) as $index ) {
-			$order->update_meta_data( sprintf( '_wc_other/rytkoset/participant_%d_name', $index ), __( 'Anonymisoitu osallistuja', 'rytkoset-theme' ) );
-			$order->delete_meta_data( sprintf( '_wc_other/rytkoset/participant_%d_email', $index ) );
-			$order->delete_meta_data( sprintf( '_wc_other/rytkoset/participant_%d_diet', $index ) );
-			$order->delete_meta_data( sprintf( '_wc_other/rytkoset/participant_%d_choice', $index ) );
-			$order->delete_meta_data( sprintf( '_wc_other/rytkoset/participant_%d_friday_buffet', $index ) );
-			$removed = true;
-		}
-		if ( $matches ) {
-			$order->save();
+/**
+ * Returns the participant positions of an order that store an email address (#768).
+ *
+ * Reads the stored participant fields directly, so an address is found even when the
+ * order's current items no longer describe that participant position.
+ */
+function rytkoset_theme_get_paid_event_participant_email_indices( $order, $email ) {
+	$indices = array();
+
+	for ( $index = 1; $index <= rytkoset_theme_get_paid_event_max_participants(); $index++ ) {
+		$stored = (string) $order->get_meta( sprintf( '_wc_other/rytkoset/participant_%d_email', $index ), true );
+
+		if ( '' !== $stored && 0 === strcasecmp( trim( $stored ), $email ) ) {
+			$indices[] = $index;
 		}
 	}
+
+	return $indices;
+}
+
+/**
+ * Anonymizes only the participant fields that store the address; the order and buyer data remain intact.
+ *
+ * Every call reads from the start because erased orders drop out of the match. Orders
+ * that cannot be changed are excluded within the call so the traversal reaches later
+ * orders, and the eraser always finishes (#768).
+ */
+function rytkoset_theme_erase_paid_event_participant_data( $email, $page = 1 ) {
+	unset( $page );
+	$email    = trim( sanitize_email( $email ) );
+	$per_page = 50;
+	$removed  = 0;
+	$failed   = array();
+
+	do {
+		$orders        = rytkoset_theme_get_paid_event_orders_by_participant_email( $email, 1, $per_page, $failed );
+		$batch_removed = 0;
+
+		foreach ( $orders as $order ) {
+			$indices = rytkoset_theme_get_paid_event_participant_email_indices( $order, $email );
+
+			foreach ( $indices as $index ) {
+				$order->update_meta_data( sprintf( '_wc_other/rytkoset/participant_%d_name', $index ), __( 'Anonymisoitu osallistuja', 'rytkoset-theme' ) );
+				$order->delete_meta_data( sprintf( '_wc_other/rytkoset/participant_%d_email', $index ) );
+				$order->delete_meta_data( sprintf( '_wc_other/rytkoset/participant_%d_diet', $index ) );
+				$order->delete_meta_data( sprintf( '_wc_other/rytkoset/participant_%d_choice', $index ) );
+				$order->delete_meta_data( sprintf( '_wc_other/rytkoset/participant_%d_friday_buffet', $index ) );
+			}
+
+			$saved = true;
+
+			if ( ! empty( $indices ) ) {
+				try {
+					$order->save();
+				} catch ( Exception $exception ) {
+					$saved = false;
+				}
+			}
+
+			if ( ! empty( $indices ) && $saved && empty( rytkoset_theme_get_paid_event_participant_email_indices( $order, $email ) ) ) {
+				++$removed;
+				++$batch_removed;
+				continue;
+			}
+
+			$failed[] = (int) $order->get_id();
+		}
+
+		$exhausted = count( $orders ) < $per_page;
+	} while ( ! $exhausted && 0 === $batch_removed );
+
+	$retained = $exhausted ? count( $failed ) : 0;
+
 	return array(
-		'items_removed'  => $removed,
-		'items_retained' => false,
-		'messages'       => array(),
-		'done'           => count( $orders ) < 50,
+		'items_removed'  => $removed > 0,
+		'items_retained' => $retained > 0,
+		'messages'       => $retained > 0
+			? array(
+				sprintf(
+					/* translators: %d: number of orders. */
+					_n( 'Osallistujan tietoja ei voitu poistaa %d tilauksesta.', 'Osallistujan tietoja ei voitu poistaa %d tilauksesta.', $retained, 'rytkoset-theme' ),
+					$retained
+				),
+			)
+			: array(),
+		'done'           => $exhausted,
 	);
 }

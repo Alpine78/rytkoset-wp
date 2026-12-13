@@ -36,6 +36,7 @@ $GLOBALS['rytkoset_test_current_user'] = 0;       // get_current_user_id()
 $GLOBALS['rytkoset_test_contact_email'] = 'yhteys@rytkoset.test';
 $GLOBALS['rytkoset_test_privacy_url']   = 'https://rytkoset.test/tietosuoja/';
 $GLOBALS['rytkoset_test_post_meta']    = array(); // [post_id][key] => value
+$GLOBALS['rytkoset_test_meta_write_failures'] = array(); // [post_id][key] => true: writes to this meta fail
 $GLOBALS['rytkoset_test_object_terms'] = array(); // [post_id][taxonomy] => term slugs
 $GLOBALS['rytkoset_test_products']     = array(); // [product_id] => WC_Product
 $GLOBALS['rytkoset_test_orders']       = array(); // [order_id] => WC_Order (wc_get_order)
@@ -85,6 +86,7 @@ function rytkoset_test_reset(): void {
 	$GLOBALS['rytkoset_test_current_user']  = 0;
 	$GLOBALS['rytkoset_test_privacy_url']   = 'https://rytkoset.test/tietosuoja/';
 	$GLOBALS['rytkoset_test_post_meta']     = array();
+	$GLOBALS['rytkoset_test_meta_write_failures'] = array();
 	$GLOBALS['rytkoset_test_object_terms']  = array();
 	$GLOBALS['rytkoset_test_products']      = array();
 	$GLOBALS['rytkoset_test_orders']        = array();
@@ -606,7 +608,14 @@ class WC_Order {
 		unset( $this->meta[ $key ] );
 	}
 
+	/** When true, save() throws like a failing data store. */
+	public bool $fail_save = false;
+
 	public function save(): void {
+		if ( $this->fail_save ) {
+			throw new Exception( 'Order could not be saved.' );
+		}
+
 		++$this->save_count;
 	}
 
@@ -1516,12 +1525,20 @@ function get_post_meta( $post_id, $key = '', $single = false ) {
 }
 
 function update_post_meta( $post_id, $key, $value ): bool {
+	if ( ! empty( $GLOBALS['rytkoset_test_meta_write_failures'][ (int) $post_id ][ $key ] ) ) {
+		return false;
+	}
+
 	$GLOBALS['rytkoset_test_post_meta'][ (int) $post_id ][ $key ] = $value;
 
 	return true;
 }
 
 function delete_post_meta( $post_id, $key ): bool {
+	if ( ! empty( $GLOBALS['rytkoset_test_meta_write_failures'][ (int) $post_id ][ $key ] ) ) {
+		return false;
+	}
+
 	unset( $GLOBALS['rytkoset_test_post_meta'][ (int) $post_id ][ $key ] );
 
 	return true;
@@ -1750,6 +1767,10 @@ function wc_get_orders( $args = array() ) {
 			continue;
 		}
 
+		if ( ! empty( $args['exclude'] ) && in_array( $order->get_id(), array_map( 'intval', (array) $args['exclude'] ), true ) ) {
+			continue;
+		}
+
 		if ( isset( $args['billing_email'] )
 			&& 0 !== strcasecmp( $order->get_billing_email(), (string) $args['billing_email'] ) ) {
 			continue;
@@ -1761,18 +1782,48 @@ function wc_get_orders( $args = array() ) {
 
 		if ( isset( $args['meta_query'] ) && is_array( $args['meta_query'] ) ) {
 			$meta_matches = true;
+			$any_equal    = false;
+			$has_equal    = false;
 
 			foreach ( $args['meta_query'] as $clause ) {
 				if ( ! is_array( $clause ) || empty( $clause['key'] ) ) {
 					continue;
 				}
 
+				$compare = strtoupper( (string) ( $clause['compare'] ?? '=' ) );
+
+				// A key list behaves like WooCommerce's `meta_key IN (...)`: any listed key may match.
+				if ( is_array( $clause['key'] ) ) {
+					$clause_match = false;
+
+					foreach ( $clause['key'] as $meta_key ) {
+						$clause_match = $clause_match || 0 === strcasecmp( (string) $order->get_meta( (string) $meta_key, true ), (string) ( $clause['value'] ?? '' ) );
+					}
+
+					if ( ! $clause_match ) {
+						$meta_matches = false;
+						break;
+					}
+
+					continue;
+				}
+
 				$value = $order->get_meta( (string) $clause['key'], true );
 
-				if ( 'EXISTS' === strtoupper( (string) ( $clause['compare'] ?? '=' ) ) && '' === (string) $value ) {
+				if ( 'EXISTS' === $compare && '' === (string) $value ) {
 					$meta_matches = false;
 					break;
 				}
+
+				// Equality clauses, compared case-insensitively like MySQL's default collation.
+				if ( '=' === $compare && array_key_exists( 'value', $clause ) ) {
+					$has_equal = true;
+					$any_equal = $any_equal || 0 === strcasecmp( (string) $value, (string) $clause['value'] );
+				}
+			}
+
+			if ( $meta_matches && $has_equal && ! $any_equal ) {
+				$meta_matches = false;
 			}
 
 			if ( ! $meta_matches ) {
@@ -1781,6 +1832,16 @@ function wc_get_orders( $args = array() ) {
 		}
 
 		$matches[] = $order;
+	}
+
+	if ( 'ID' === ( $args['orderby'] ?? '' ) ) {
+		$direction = 'DESC' === strtoupper( (string) ( $args['order'] ?? 'DESC' ) ) ? -1 : 1;
+		usort(
+			$matches,
+			static function ( $a, $b ) use ( $direction ) {
+				return $direction * ( $a->get_id() <=> $b->get_id() );
+			}
+		);
 	}
 
 	if ( isset( $args['limit'] ) && (int) $args['limit'] > 0 ) {
@@ -1876,7 +1937,15 @@ function get_posts( $args = array() ) {
 		$matches[] = $post;
 	}
 
-	if ( 'date' === ( $args['orderby'] ?? '' ) ) {
+	if ( 'ID' === ( $args['orderby'] ?? '' ) ) {
+		$id_order = 'ASC' === strtoupper( (string) ( $args['order'] ?? 'DESC' ) ) ? 1 : -1;
+		usort(
+			$matches,
+			static function ( WP_Post $a, WP_Post $b ) use ( $id_order ) {
+				return $id_order * ( $a->ID <=> $b->ID );
+			}
+		);
+	} elseif ( 'date' === ( $args['orderby'] ?? '' ) ) {
 		$order = 'ASC' === strtoupper( (string) ( $args['order'] ?? 'DESC' ) ) ? 1 : -1;
 
 		usort(
