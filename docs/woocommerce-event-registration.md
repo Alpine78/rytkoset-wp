@@ -19,6 +19,8 @@ Tavallinen tuote ilman osallistujakytkintä ei saa osallistujakenttiä. Samassa 
 
 Yksi tuotekappale vastaa yhtä osallistujaa. Kassalla kysytään jokaisen osallistujan nimi ja vapaaehtoiset ruokarajoitteet tai allergiat. Tapahtuman sähköpostivalinnan ollessa käytössä kysytään lisäksi osallistujan vapaaehtoinen sähköpostiosoite. Tyhjä osoite sallitaan; virheellinen osoite estää tilauksen ja virhe nimeää kyseisen osallistujan kentän. Ostajan yhteystiedot tulevat WooCommercen tavallisista laskutuskentistä, eikä osallistujan osoite korvaa niitä.
 
+Palvelin rajaa osallistujan nimen ja ruokarajoitteet 200 merkkiin ja sähköpostin 254 merkkiin (#768); kentän `maxLength` ei yksin riitä, koska Store API -pyynnön voi lähettää ilman lomaketta. Jokainen virhe saa kenttäkohtaisen virhekoodin, joten kassalohko näyttää sen oikean kentän kohdalla myös silloin, kun usea kenttä on virheellinen.
+
 Kassan otsikko on **Tapahtuman osallistujat**. Jokaisella osallistujalla on numeroitu kortti, jonka otsakkeessa näkyvät tuotteen osallistujatyyppi tai nimi sekä yksikköhinta. Määrää muutetaan ostoskorissa. Nimikenttä on pakollinen, ruokarajoite ja mahdollinen lisävalinta vapaaehtoisia. Rasti tarkoittaa kyllä, tyhjä rasti ei. Kassakenttien automaattitäyttö on rajattu pois.
 
 Lisävalinnan teksti tallennetaan tilausriville ostohetkellä. Tuotteen kysymyksen muuttaminen tai poistaminen ei muuta vanhan vastauksen merkitystä. Ennen lisävalinnan käyttöönottoa tehdylle tilaukselle ei muodosteta jälkikäteen ei-vastausta. Asiakkaan tilausnäkymässä ja WooCommercen HTML- ja tekstisähköposteissa erillinen **Osallistujien lisävalinnat** -yhteenveto näyttää nimen, kysymyksen ja vastauksen.
@@ -146,9 +148,8 @@ Maksuttoman polun ilmoitus on dokumentoitu tiedostossa `docs/events.md`. Keskeis
 
 ### Debug local/dev-ympäristössä
 
-- Jos `wp_mail` epäonnistuu local- tai dev-ympäristössä, tilaukselle lisätään private order noteen myös debug-esikatselu.
-- Debug-notessa näkyvät tapahtuma, virhesyy, sähköpostin aiherivi ja viestin sisältö.
-- Tarkoitus on helpottaa lokaalissa kehityksessä sen varmistamista, mitä sähköpostia järjestelmä yritti lähettää.
+- Jos `wp_mail` epäonnistuu local- tai dev-ympäristössä, tilaukselle lisätään private order note.
+- Tietominimointi (#768): debug-notessa näkyvät vain tapahtuma, virhekoodit ja vastaanottajien määrä. Viestin sisältöä (osallistujien nimet, ostajan yhteystiedot) ja lähetyskirjaston virheviestejä, joissa voi olla sähköpostiosoitteita, ei tallenneta. Ennen muutosta kirjoitetut debug-notet säilyvät ennallaan; niiden käsittely kuuluu tikettiin #261.
 
 ## Kuljetuksen ilmoittautuminen ja maksu jälkikäteen
 

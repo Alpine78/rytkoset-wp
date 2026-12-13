@@ -107,6 +107,7 @@ function rytkoset_test_reset(): void {
 	$GLOBALS['rytkoset_test_wc']            = new Rytkoset_Test_WC();
 	WC_Admin_Meta_Boxes::$errors             = array();
 	$GLOBALS['rytkoset_test_contact_email'] = 'yhteys@rytkoset.test';
+	$GLOBALS['rytkoset_test_environment_type'] = 'production';
 	$GLOBALS['rytkoset_test_flush_rewrite_rules_count'] = 0;
 	$GLOBALS['rytkoset_test_cron_events']   = array();
 	$GLOBALS['rytkoset_test_dashboard_widgets'] = array();
@@ -2162,6 +2163,10 @@ function get_privacy_policy_url(): string {
 
 function wp_lostpassword_url( $redirect = '' ): string {
 	return home_url( '/wp-login.php?action=lostpassword' ) . ( '' !== $redirect ? '&redirect_to=' . rawurlencode( $redirect ) : '' );
+}
+
+function wp_get_environment_type(): string {
+	return (string) ( $GLOBALS['rytkoset_test_environment_type'] ?? 'production' );
 }
 
 function home_url( $path = '' ) {

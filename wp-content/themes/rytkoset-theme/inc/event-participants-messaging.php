@@ -156,38 +156,131 @@ function rytkoset_theme_get_event_messaging_log_option_key() {
 }
 
 /**
- * Appends an entry to the messaging log option (FIFO, max 50 entries).
+ * Returns how many days a completed messaging log entry is kept (#768).
+ *
+ * The log only serves troubleshooting of recent sends (counts, sender, subject),
+ * so it is kept for a short period. The 50-entry cap still applies.
+ *
+ * @return int Days; at least 1.
+ */
+function rytkoset_theme_get_event_messaging_log_retention_days() {
+	/**
+	 * Filters how many days completed messaging log entries are kept.
+	 *
+	 * @param int $days Days. Default 180.
+	 */
+	return max( 1, (int) apply_filters( 'rytkoset_theme_event_messaging_log_retention_days', 180 ) );
+}
+
+/**
+ * Returns the fields a messaging log entry may keep (#768).
+ *
+ * The message body is never stored in the log: the subject and counts are enough
+ * to troubleshoot a send, and the body could contain personal data.
+ *
+ * @return string[]
+ */
+function rytkoset_theme_get_event_messaging_log_fields() {
+	return array( 'id', 'timestamp', 'queued_at', 'sender_id', 'sender_name', 'event_id', 'event_title', 'status_filter', 'subject', 'sent_count', 'failed_count', 'skipped_count' );
+}
+
+/**
+ * Drops expired entries and fields outside the allowlist from a stored log (#768).
+ *
+ * @param mixed    $log Stored log value.
+ * @param int|null $now Unix timestamp; defaults to now.
+ * @return array<int, array<string, mixed>> Entries oldest first, at most 50.
+ */
+function rytkoset_theme_normalize_event_messaging_log( $log, $now = null ) {
+	if ( ! is_array( $log ) ) {
+		return array();
+	}
+
+	// The site clock, like current_time() that writes the entry timestamps.
+	$now    = null === $now ? current_datetime()->getTimestamp() : (int) $now;
+	$cutoff = $now - ( rytkoset_theme_get_event_messaging_log_retention_days() * DAY_IN_SECONDS );
+	$fields = array_flip( rytkoset_theme_get_event_messaging_log_fields() );
+	$kept   = array();
+
+	foreach ( $log as $entry ) {
+		if ( ! is_array( $entry ) ) {
+			continue;
+		}
+
+		$completed = DateTimeImmutable::createFromFormat( 'Y-m-d H:i:s', (string) ( $entry['timestamp'] ?? '' ), wp_timezone() );
+
+		// An entry without a readable completion time cannot be aged, so it is dropped.
+		if ( ! $completed instanceof DateTimeImmutable || $completed->getTimestamp() < $cutoff ) {
+			continue;
+		}
+
+		$kept[] = array_intersect_key( $entry, $fields );
+	}
+
+	return array_slice( $kept, -50 );
+}
+
+/**
+ * Stores the messaging log when its normalized form differs from the stored value (#768).
+ *
+ * @param array $log Normalized log.
+ * @param mixed $stored Previously stored value.
+ * @return void
+ */
+function rytkoset_theme_save_event_messaging_log( $log, $stored ) {
+	if ( $log === $stored ) {
+		return;
+	}
+
+	if ( empty( $log ) ) {
+		delete_option( rytkoset_theme_get_event_messaging_log_option_key() );
+		return;
+	}
+
+	update_option( rytkoset_theme_get_event_messaging_log_option_key(), $log, false );
+}
+
+/**
+ * Appends an entry to the messaging log option (FIFO, max 50 entries, #768 retention).
  *
  * @param array $entry Log entry payload.
  * @return void
  */
 function rytkoset_theme_append_event_messaging_log( $entry ) {
-	$key = rytkoset_theme_get_event_messaging_log_option_key();
-	$log = get_option( $key, array() );
+	$stored = get_option( rytkoset_theme_get_event_messaging_log_option_key(), array() );
+	$log    = is_array( $stored ) ? $stored : array();
+	$log[]  = $entry;
 
-	if ( ! is_array( $log ) ) {
-		$log = array();
-	}
-
-	$log[] = $entry;
-
-	if ( count( $log ) > 50 ) {
-		$log = array_slice( $log, -50 );
-	}
-
-	update_option( $key, $log, false );
+	rytkoset_theme_save_event_messaging_log( rytkoset_theme_normalize_event_messaging_log( $log ), $stored );
 }
 
 /**
+ * Removes expired messaging log entries and legacy fields (#768).
+ *
+ * Runs on the daily registration anonymization cron, so the retention also holds
+ * when no new message completes.
+ *
+ * @return void
+ */
+function rytkoset_theme_prune_event_messaging_log() {
+	$stored = get_option( rytkoset_theme_get_event_messaging_log_option_key(), array() );
+
+	rytkoset_theme_save_event_messaging_log( rytkoset_theme_normalize_event_messaging_log( $stored ), $stored );
+}
+add_action( 'rytkoset_theme_event_registration_anonymization', 'rytkoset_theme_prune_event_messaging_log' );
+
+/**
  * Returns the latest messaging log entries (newest first).
+ *
+ * Expired entries are hidden even before the daily cleanup removes them.
  *
  * @param int $limit Maximum number of entries to return.
  * @return array
  */
 function rytkoset_theme_get_event_messaging_log( $limit = 20 ) {
-	$log = get_option( rytkoset_theme_get_event_messaging_log_option_key(), array() );
+	$log = rytkoset_theme_normalize_event_messaging_log( get_option( rytkoset_theme_get_event_messaging_log_option_key(), array() ) );
 
-	if ( ! is_array( $log ) || empty( $log ) ) {
+	if ( empty( $log ) ) {
 		return array();
 	}
 
@@ -577,7 +670,6 @@ function rytkoset_theme_enqueue_event_messaging_job( $args ) {
 		'status_label'  => sanitize_text_field( (string) ( $args['status_label'] ?? '' ) ),
 		'subject'       => $subject,
 		'body'          => $body,
-		'body_preview'  => function_exists( 'mb_substr' ) ? mb_substr( $body, 0, 200 ) : substr( $body, 0, 200 ),
 		'total_count'   => count( $recipients ),
 		'sent_count'    => 0,
 		'failed_count'  => 0,
@@ -666,7 +758,6 @@ function rytkoset_theme_append_completed_event_messaging_job_to_log( $job ) {
 			'event_title'   => (string) ( $job['event_title'] ?? '' ),
 			'status_filter' => (string) ( $job['status_filter'] ?? '' ),
 			'subject'       => (string) ( $job['subject'] ?? '' ),
-			'body_preview'  => (string) ( $job['body_preview'] ?? '' ),
 			'sent_count'    => (int) ( $job['sent_count'] ?? 0 ),
 			'failed_count'  => (int) ( $job['failed_count'] ?? 0 ),
 			'skipped_count' => (int) ( $job['skipped_count'] ?? 0 ),

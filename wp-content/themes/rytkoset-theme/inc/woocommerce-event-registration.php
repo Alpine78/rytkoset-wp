@@ -1316,6 +1316,35 @@ function rytkoset_theme_get_paid_event_email_schema( $index ) {
 	return $schema;
 }
 
+/** Returns the maximum stored length of participant name and diet fields (#768). */
+function rytkoset_theme_get_paid_event_participant_text_max_length() {
+	return 200;
+}
+
+/** Returns a field-specific error code, so each error stays attached to its own checkout field (#768). */
+function rytkoset_theme_get_paid_event_field_error_code( $prefix, $field ) {
+	return $prefix . '_' . sanitize_key( str_replace( '/', '_', (string) ( $field['id'] ?? '' ) ) );
+}
+
+/** Rejects participant name or diet text that exceeds the stored length limit (#768). */
+function rytkoset_theme_validate_paid_event_participant_text( $value, $field ) {
+	$max = rytkoset_theme_get_paid_event_participant_text_max_length();
+
+	if ( mb_strlen( (string) $value ) <= $max ) {
+		return null;
+	}
+
+	return new WP_Error(
+		rytkoset_theme_get_paid_event_field_error_code( 'rytkoset_paid_event_field_too_long', $field ),
+		sprintf(
+			/* translators: 1: checkout field label, 2: maximum characters. */
+			__( 'Kenttä ”%1$s” on liian pitkä. Enimmäispituus on %2$d merkkiä.', 'rytkoset-theme' ),
+			(string) ( $field['label'] ?? '' ),
+			$max
+		)
+	);
+}
+
 /** Preserves malformed input for validation instead of silently fixing it. */
 function rytkoset_theme_sanitize_paid_event_participant_email( $value ) {
 	$value = trim( (string) $value );
@@ -1325,11 +1354,12 @@ function rytkoset_theme_sanitize_paid_event_participant_email( $value ) {
 /** Validates a nonempty participant address before WooCommerce stores it. */
 function rytkoset_theme_validate_paid_event_participant_email( $value, $field ) {
 	$value = trim( (string) $value );
-	if ( '' === $value || is_email( $value ) ) {
+	if ( '' === $value || ( strlen( $value ) <= 254 && is_email( $value ) ) ) {
 		return null;
 	}
 	return new WP_Error(
-		'invalid_paid_event_participant_email',
+		// Field-specific code: errors sharing a code are merged and lose their field (#768).
+		rytkoset_theme_get_paid_event_field_error_code( 'invalid_paid_event_participant_email', $field ),
 		sprintf(
 			/* translators: %s: checkout field label. */
 			__( 'Tarkista kentän ”%s” sähköpostiosoite.', 'rytkoset-theme' ),
@@ -1366,6 +1396,7 @@ function rytkoset_theme_register_paid_event_checkout_fields() {
 				'required'          => rytkoset_theme_get_paid_event_participant_required_schema( $index ),
 				'hidden'            => rytkoset_theme_get_paid_event_participant_hidden_schema( $index ),
 				'sanitize_callback' => 'sanitize_text_field',
+				'validate_callback' => 'rytkoset_theme_validate_paid_event_participant_text',
 				'attributes'        => array(
 					'autocomplete'   => sprintf( 'section-participant-%d-name new-password', $index ),
 					'data-lpignore'  => 'true',
@@ -1387,6 +1418,7 @@ function rytkoset_theme_register_paid_event_checkout_fields() {
 				'required'          => false,
 				'hidden'            => rytkoset_theme_get_paid_event_participant_hidden_schema( $index ),
 				'sanitize_callback' => 'sanitize_text_field',
+				'validate_callback' => 'rytkoset_theme_validate_paid_event_participant_text',
 				'attributes'        => array(
 					'autocomplete'   => sprintf( 'section-participant-%d-diet new-password', $index ),
 					'data-lpignore'  => 'true',
@@ -2196,29 +2228,29 @@ function rytkoset_theme_format_wp_mail_failure( $error ) {
 /**
  * Adds a local/dev-only debug note for organizer notification failures.
  *
- * @param WC_Order $order         WooCommerce order object.
- * @param int      $event_id      Event post ID.
- * @param string   $subject       Email subject.
- * @param string   $message       Email body.
- * @param string   $error_summary Formatted wp_mail failure summary.
+ * Data minimization (#768): the note names the event, the failure codes and the
+ * recipient count only. The message body (participant names, buyer contact) and
+ * the raw transport messages, which can contain addresses, are not stored.
+ *
+ * @param WC_Order $order           WooCommerce order object.
+ * @param int      $event_id        Event post ID.
+ * @param WP_Error $error           wp_mail failure object.
+ * @param int      $recipient_count Number of organizer recipients.
  * @return void
  */
-function rytkoset_theme_add_event_organizer_notification_debug_note( $order, $event_id, $subject, $message, $error_summary ) {
+function rytkoset_theme_add_event_organizer_notification_debug_note( $order, $event_id, $error, $recipient_count ) {
 	if ( ! $order instanceof WC_Order || ! rytkoset_theme_is_local_or_dev_environment() ) {
 		return;
 	}
 
-	$event_title = $event_id > 0 ? get_the_title( $event_id ) : '';
+	$event_title = $event_id > 0 ? wp_strip_all_tags( get_the_title( $event_id ) ) : '';
+	$codes       = $error instanceof WP_Error ? array_map( 'sanitize_key', $error->get_error_codes() ) : array();
 
 	$note_lines = array(
 		__( 'Tapahtuman järjestäjäilmoituksen debug (local/dev).', 'rytkoset-theme' ),
 		__( 'Tapahtuma:', 'rytkoset-theme' ) . ' ' . ( '' !== $event_title ? $event_title : __( 'Ei tiedossa', 'rytkoset-theme' ) ),
-		__( 'Virhe:', 'rytkoset-theme' ) . ' ' . $error_summary,
-		'',
-		__( 'Aihe:', 'rytkoset-theme' ) . ' ' . $subject,
-		'',
-		__( 'Lähetyksen viestisisältö:', 'rytkoset-theme' ),
-		$message,
+		__( 'Virhekoodit:', 'rytkoset-theme' ) . ' ' . ( ! empty( $codes ) ? implode( ', ', $codes ) : __( 'ei tiedossa', 'rytkoset-theme' ) ),
+		__( 'Vastaanottajia:', 'rytkoset-theme' ) . ' ' . absint( $recipient_count ),
 	);
 
 	$order->add_order_note( implode( PHP_EOL, $note_lines ), false );
@@ -2251,11 +2283,9 @@ function rytkoset_theme_maybe_log_event_organizer_notification_mail_failure( $er
 		return;
 	}
 
-	$subject       = isset( $context['subject'] ) ? (string) $context['subject'] : '';
-	$message       = isset( $context['message'] ) ? (string) $context['message'] : '';
-	$error_summary = rytkoset_theme_format_wp_mail_failure( $error );
+	$recipient_count = isset( $context['recipient_count'] ) ? absint( $context['recipient_count'] ) : 0;
 
-	rytkoset_theme_add_event_organizer_notification_debug_note( $order, $event_id, $subject, $message, $error_summary );
+	rytkoset_theme_add_event_organizer_notification_debug_note( $order, $event_id, $error, $recipient_count );
 }
 add_action( 'wp_mail_failed', 'rytkoset_theme_maybe_log_event_organizer_notification_mail_failure' );
 
@@ -2622,10 +2652,9 @@ function rytkoset_theme_send_event_organizer_notification( $order, $event_id ) {
 	$message = rytkoset_theme_get_event_organizer_notification_message( $order, $event_id );
 
 	$GLOBALS['rytkoset_theme_current_event_organizer_notification'] = array(
-		'order_id' => $order->get_id(),
-		'event_id' => $event_id,
-		'subject'  => $subject,
-		'message'  => $message,
+		'order_id'        => $order->get_id(),
+		'event_id'        => $event_id,
+		'recipient_count' => count( $recipients ),
 	);
 
 	$sent = wp_mail( $recipients, $subject, $message );
