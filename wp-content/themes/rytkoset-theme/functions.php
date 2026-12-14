@@ -22,6 +22,7 @@ function rytkoset_theme_get_asset_version( $file_path ) {
 }
 
 require_once get_template_directory() . '/inc/security.php';
+require_once get_template_directory() . '/inc/rate-limit.php';
 require_once get_template_directory() . '/inc/icons.php';
 require_once get_template_directory() . '/inc/social-links.php';
 require_once get_template_directory() . '/inc/share.php';

@@ -964,48 +964,26 @@ function rytkoset_theme_get_event_feedback_rate_limit_window() {
 /**
  * Whether the current client IP has exceeded the feedback submission rate limit.
  *
- * Own transient key/filters, deliberately not shared with the free-registration
- * rate limiter in inc/event-registrations.php (different abuse surface). Reuses
- * that file's `rytkoset_theme_get_event_registration_client_ip()` IP resolver.
+ * Own scope and filters, deliberately not shared with the free-registration
+ * allowance (different abuse surface); the mechanism is the shared per-IP
+ * throttle `rytkoset_theme_is_ip_rate_limited()` (#737). When no IP is available
+ * the request is not blocked.
  *
  * @return bool True when the submission should be blocked.
  */
 function rytkoset_theme_event_feedback_is_rate_limited() {
-	$ip = rytkoset_theme_get_event_registration_client_ip();
+	$ip = rytkoset_theme_get_client_ip();
 
 	if ( '' === $ip ) {
 		return false;
 	}
 
-	$limit  = rytkoset_theme_get_event_feedback_rate_limit();
-	$window = rytkoset_theme_get_event_feedback_rate_limit_window();
-
-	if ( $limit <= 0 || $window <= 0 ) {
-		return false;
-	}
-
-	$key  = 'rytkoset_evt_fb_rl_' . md5( $ip );
-	$now  = time();
-	$hits = get_transient( $key );
-	$hits = is_array( $hits )
-		? array_values(
-			array_filter(
-				$hits,
-				static function ( $timestamp ) use ( $now, $window ) {
-					return ( $now - (int) $timestamp ) < $window;
-				}
-			)
-		)
-		: array();
-
-	if ( count( $hits ) >= $limit ) {
-		return true;
-	}
-
-	$hits[] = $now;
-	set_transient( $key, $hits, $window );
-
-	return false;
+	return rytkoset_theme_is_ip_rate_limited(
+		'evt_fb_rl',
+		$ip,
+		rytkoset_theme_get_event_feedback_rate_limit(),
+		rytkoset_theme_get_event_feedback_rate_limit_window()
+	);
 }
 
 /**

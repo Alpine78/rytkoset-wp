@@ -129,6 +129,57 @@ final class ChatCostGuardsTest extends Rytkoset_Theme_Test_Case {
 		$this->assertGreaterThan( 0, $stats['global_limit_hits']['last_at'] );
 	}
 
+	public function test_reserve_fails_closed_while_the_budget_lock_is_held(): void {
+		$this->assertTrue( rytkoset_theme_acquire_event_messaging_lock( 'chat_upstream_budget', 10 ) );
+
+		try {
+			$started = microtime( true );
+			$this->assertFalse( rytkoset_theme_chat_reserve_upstream_call() );
+			$this->assertLessThan( 5, microtime( true ) - $started );
+		} finally {
+			rytkoset_theme_release_event_messaging_lock( 'chat_upstream_budget' );
+		}
+
+		$stats = rytkoset_theme_chat_get_usage_stats();
+		$this->assertSame( 0, $stats['upstream_budget']['hour_count'] );
+		$this->assertSame( 1, $stats['global_limit_hits']['count'] );
+
+		// Released: the next reservation succeeds and leaves no lock behind.
+		$this->assertTrue( rytkoset_theme_chat_reserve_upstream_call() );
+		$this->assertFalse( get_option( rytkoset_theme_get_event_messaging_lock_option_name( 'chat_upstream_budget' ) ) );
+	}
+
+	public function test_reserve_does_not_consume_the_budget_once_the_deadline_has_passed(): void {
+		$deadline = rytkoset_theme_chat_get_current_time() + 2.0;
+
+		$this->assertFalse( rytkoset_theme_chat_reserve_upstream_call( $deadline ) );
+
+		$stats = rytkoset_theme_chat_get_usage_stats();
+		$this->assertSame( 0, $stats['upstream_budget']['hour_count'] );
+		$this->assertSame( 0, $stats['global_limit_hits']['count'] );
+
+		$this->assertTrue( rytkoset_theme_chat_reserve_upstream_call( rytkoset_theme_chat_get_current_time() + 30.0 ) );
+	}
+
+	public function test_reserve_waiting_past_the_deadline_is_not_a_cap_hit(): void {
+		$this->assertTrue( rytkoset_theme_acquire_event_messaging_lock( 'chat_upstream_budget', 10 ) );
+
+		try {
+			$this->assertFalse( rytkoset_theme_chat_reserve_upstream_call( rytkoset_theme_chat_get_current_time() + 1.0 ) );
+		} finally {
+			rytkoset_theme_release_event_messaging_lock( 'chat_upstream_budget' );
+		}
+
+		$this->assertSame( 0, rytkoset_theme_chat_get_usage_stats()['global_limit_hits']['count'] );
+	}
+
+	public function test_reserve_refuses_the_call_when_the_budget_cannot_be_saved(): void {
+		$GLOBALS['rytkoset_test_option_write_failures'][] = rytkoset_theme_chat_get_upstream_budget_option_name();
+
+		$this->assertFalse( rytkoset_theme_chat_reserve_upstream_call() );
+		$this->assertFalse( get_option( rytkoset_theme_get_event_messaging_lock_option_name( 'chat_upstream_budget' ) ) );
+	}
+
 	public function test_usage_stats_show_expired_budget_windows_as_empty(): void {
 		update_option(
 			rytkoset_theme_chat_get_upstream_budget_option_name(),
@@ -172,33 +223,6 @@ final class ChatCostGuardsTest extends Rytkoset_Theme_Test_Case {
 	public function test_upstream_timeout_is_zero_when_too_little_remains(): void {
 		$this->assertSame( 0.0, rytkoset_theme_chat_get_upstream_timeout( 140.0, 137.5 ) );
 		$this->assertSame( 0.0, rytkoset_theme_chat_get_upstream_timeout( 140.0, 150.0 ) );
-	}
-
-	// --- rytkoset_theme_chat_normalize_rate_limit_ip() -----------------------
-
-	public function test_ipv4_bucket_is_the_address_itself(): void {
-		$this->assertSame( '203.0.113.7', rytkoset_theme_chat_normalize_rate_limit_ip( '203.0.113.7' ) );
-	}
-
-	public function test_ipv6_addresses_in_one_64_share_a_bucket(): void {
-		$first  = rytkoset_theme_chat_normalize_rate_limit_ip( '2001:db8:abcd:12:1::1' );
-		$second = rytkoset_theme_chat_normalize_rate_limit_ip( '2001:0db8:abcd:0012:ffff:ffff:ffff:ffff' );
-
-		$this->assertSame( '2001:db8:abcd:12::/64', $first );
-		$this->assertSame( $first, $second );
-		$this->assertNotSame( $first, rytkoset_theme_chat_normalize_rate_limit_ip( '2001:db8:abcd:13::1' ) );
-	}
-
-	public function test_ipv4_mapped_ipv6_shares_the_ipv4_bucket(): void {
-		$this->assertSame( '203.0.113.7', rytkoset_theme_chat_normalize_rate_limit_ip( '::ffff:203.0.113.7' ) );
-		$this->assertSame( '203.0.113.7', rytkoset_theme_chat_normalize_rate_limit_ip( '::ffff:cb00:7107' ) );
-	}
-
-	public function test_invalid_addresses_share_the_unknown_bucket(): void {
-		$this->assertSame( 'unknown', rytkoset_theme_chat_normalize_rate_limit_ip( '' ) );
-		$this->assertSame( 'unknown', rytkoset_theme_chat_normalize_rate_limit_ip( 'unknown' ) );
-		$this->assertSame( 'unknown', rytkoset_theme_chat_normalize_rate_limit_ip( 'fe80::1%eth0' ) );
-		$this->assertSame( 'unknown', rytkoset_theme_chat_normalize_rate_limit_ip( array( '::1' ) ) );
 	}
 
 	public function test_rate_limit_counts_a_rotating_ipv6_64_as_one_client(): void {
@@ -353,6 +377,75 @@ final class ChatCostGuardsTest extends Rytkoset_Theme_Test_Case {
 		$this->assertSame( 0, $stats['messages_sent']['count'] );
 		$this->assertSame( 0, $stats['last_error']['count'] );
 		$this->assertSame( 120, $stats['upstream_budget']['hour_count'] );
+	}
+
+	#[RunInSeparateProcess]
+	#[PreserveGlobalState( false )]
+	public function test_busy_budget_lock_returns_503_without_calling_provider(): void {
+		$this->configure_chat_backend();
+		$this->assertTrue( rytkoset_theme_acquire_event_messaging_lock( 'chat_upstream_budget', 10 ) );
+
+		$result = rytkoset_theme_chat_handle_request( $this->request( 'Kerro sukuseuran toiminnasta' ) );
+
+		$this->assertInstanceOf( WP_Error::class, $result );
+		$this->assertSame( 'rytkoset_chat_busy', $result->get_error_code() );
+		$this->assertCount( 0, $GLOBALS['rytkoset_test_http_requests'] );
+		$this->assertSame( 0, rytkoset_theme_chat_get_usage_stats()['upstream_budget']['hour_count'] );
+	}
+
+	#[RunInSeparateProcess]
+	#[PreserveGlobalState( false )]
+	public function test_spent_time_budget_ends_the_request_without_consuming_the_cap(): void {
+		$this->configure_chat_backend();
+		// The first reading sets the deadline; later readings are 38 s later.
+		add_filter( 'rytkoset_theme_chat_current_time', array( $this, 'jumping_clock' ) );
+		$this->queue_text_response( 'Ei saa näkyä.' );
+
+		$result = rytkoset_theme_chat_handle_request( $this->request( 'Kerro sukuseuran toiminnasta' ) );
+
+		$this->assertInstanceOf( WP_Error::class, $result );
+		$this->assertSame( 'rytkoset_chat_upstream_error', $result->get_error_code() );
+		$this->assertCount( 0, $GLOBALS['rytkoset_test_http_requests'] );
+
+		$stats = rytkoset_theme_chat_get_usage_stats();
+		$this->assertSame( 'time_budget', $stats['last_error']['last_type'] );
+		$this->assertSame( 0, $stats['upstream_budget']['hour_count'] );
+		$this->assertSame( 0, $stats['global_limit_hits']['count'] );
+	}
+
+	#[RunInSeparateProcess]
+	#[PreserveGlobalState( false )]
+	public function test_call_timeout_is_measured_after_the_reservation(): void {
+		$this->configure_chat_backend();
+		// 30 s pass while the reservation is made: 10 s of the 40 s budget remain.
+		add_filter( 'rytkoset_theme_chat_current_time', array( $this, 'clock_after_reservation' ) );
+		$this->queue_text_response( 'Sukuseura järjestää tapahtumia.' );
+
+		rytkoset_theme_chat_handle_request( $this->request( 'Kerro sukuseuran toiminnasta' ) );
+
+		$this->assertCount( 1, $GLOBALS['rytkoset_test_http_requests'] );
+		$this->assertSame( 10.0, $GLOBALS['rytkoset_test_http_requests'][0]['args']['timeout'] );
+		$this->assertSame( 1, rytkoset_theme_chat_get_usage_stats()['upstream_budget']['hour_count'] );
+	}
+
+	#[RunInSeparateProcess]
+	#[PreserveGlobalState( false )]
+	public function test_time_running_out_after_the_reservation_ends_the_request(): void {
+		$this->configure_chat_backend();
+		$this->late_reservation_seconds = 38.0;
+		add_filter( 'rytkoset_theme_chat_current_time', array( $this, 'clock_after_reservation' ) );
+		$this->queue_text_response( 'Ei saa näkyä.' );
+
+		$result = rytkoset_theme_chat_handle_request( $this->request( 'Kerro sukuseuran toiminnasta' ) );
+
+		$this->assertInstanceOf( WP_Error::class, $result );
+		$this->assertSame( 'rytkoset_chat_upstream_error', $result->get_error_code() );
+		$this->assertCount( 0, $GLOBALS['rytkoset_test_http_requests'] );
+
+		// The reservation was made, so it stays counted (conservative).
+		$stats = rytkoset_theme_chat_get_usage_stats();
+		$this->assertSame( 'time_budget', $stats['last_error']['last_type'] );
+		$this->assertSame( 1, $stats['upstream_budget']['hour_count'] );
 	}
 
 	#[RunInSeparateProcess]
@@ -634,6 +727,21 @@ final class ChatCostGuardsTest extends Rytkoset_Theme_Test_Case {
 		$hosts[] = 'staging.example:8443';
 
 		return $hosts;
+	}
+
+	/** Seconds that pass during a successful budget reservation. */
+	private float $late_reservation_seconds = 30.0;
+
+	public function clock_after_reservation(): float {
+		$budget = get_option( rytkoset_theme_chat_get_upstream_budget_option_name(), array() );
+
+		return 1000.0 + ( ! empty( $budget['hour_count'] ) ? $this->late_reservation_seconds : 0.0 );
+	}
+
+	public function jumping_clock(): float {
+		static $readings = 0;
+
+		return 0 === $readings++ ? 1000.0 : 1038.0;
 	}
 
 	public function slow_clock(): float {

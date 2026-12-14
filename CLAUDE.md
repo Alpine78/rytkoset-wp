@@ -83,7 +83,7 @@ setup, asset enqueue, navigation/cart and shared WooCommerce/bbPress helpers.
 - `inc/woocommerce-product-sync.php`: allowlisted product export/import; `docs/woocommerce-product-sync.md`.
 - `inc/seo-meta.php`, `inc/structured-data.php`, `inc/woocommerce-structured-data.php`: metadata and schema; `docs/jasenille-rajatut-sivut.md`, `docs/events.md`, `docs/woocommerce-physical-products.md`.
 - `inc/chat.php`, `assets/{css,js}/chat.*`: public-source chat proxy/widget and runtime configuration; `docs/chat.md`.
-- `inc/security.php`, `inc/login.php`, `assets/css/login.css`: hardening and login; `docs/tietoturva.md`, `docs/design-system.md`.
+- `inc/security.php`, `inc/rate-limit.php`, `inc/login.php`, `assets/css/login.css`: hardening, shared rate limits, login; `docs/tietoturva.md`, `docs/design-system.md`.
 - `inc/legacy-redirects.php`: bounded legacy URL map; `docs/menu-structure.md`.
 - `inc/customizer-contact.php`, repo `wp-content/maintenance.php`, `wp-content/mu-plugins/`: contact settings and operations; `docs/local-dev-wsl.md`.
 - Repo `docs/tietosuoja.md`, `docs/maksu-ja-toimitusehdot.md`, `docs/rekisteriseloste.md`: CMS publishing sources; `docs/tietosuoja-kasittelytoimet.md` is internal only.

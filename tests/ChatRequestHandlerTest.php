@@ -769,13 +769,10 @@ final class ChatRequestHandlerTest extends Rytkoset_Theme_Test_Case {
 	#[PreserveGlobalState( false )]
 	public function test_visitor_rate_limit_returns_429_without_calling_provider(): void {
 		$this->configure_chat_backend();
-		$ip = rytkoset_theme_chat_get_client_ip();
+		$ip = rytkoset_theme_normalize_rate_limit_ip( rytkoset_theme_get_client_ip() );
 		set_transient(
-			'rytkoset_chat_rl_' . md5( $ip ),
-			array(
-				'count' => rytkoset_theme_chat_get_rate_limit(),
-				'start' => time(),
-			),
+			'rytkoset_quota_chat_rl_' . md5( $ip ),
+			array_fill( 0, rytkoset_theme_chat_get_rate_limit(), time() ),
 			HOUR_IN_SECONDS
 		);
 
