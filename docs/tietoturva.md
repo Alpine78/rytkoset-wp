@@ -187,6 +187,33 @@ Login-URL:n vaihtaminen on "security through obscurity" — vähentää bottilii
 - [ ] Suolakkeet (`AUTH_KEY` ym.) kunnossa ja uniikit.
 - [ ] Tiedosto-oikeudet tarkistettu.
 
+## Tietoturvakatselmus 12/2026 (#736)
+
+Täydentää 12.11.2026 katselmuksen, joka kattoi tukichatin, jäsenyyden ja kassan, tapahtumat ja lomakkeet sekä mekaanisen grep-inventaarion. Tämä kierros kattoi kolme puuttunutta aluetta commitista `b714ef4`:
+
+1. **Sisällön pääsynhallinta ja ylläpitotyökalut:** jäsenille rajatut sivut, digilehdet, SEO-meta, tuotesynkronointi, uutiskirje, käyttäjien luetteloinnin esto, ylläpitonäkymät, `maintenance.php` ja MU-plugin.
+2. **Templaattien tulostus ja frontend-JS:** juuritason templaatit, `template-parts/`, bbPress- ja WooCommerce-ohitukset, jakopainikkeet, JSON-LD, galleria ja PhotoSwipe.
+3. **CI/CD, riippuvuudet ja testisarja:** workflowt, `composer audit`, vendoroidun PhotoSwipen versio, git-historian salaisuusskannaus, `phpcs`-hiljennykset sekä testien ja CI:n kestot.
+
+**Menetelmä:** kaksi riippumatonta läpikäyntiä (Codex alueittain ja Claude) ja jokaisen havainnon tarkistus koodista. Osa havainnoista toistettiin paikallisessa Docker-ympäristössä oikeilla HTTP-pyynnöillä, osa on todennettu vain koodista ja osa odottaa varmistusta. Koottu havaintolista katselmoitiin vielä toisella kierroksella.
+
+**Havainnot:** hyödynnettävissä olevat tai varmistusta odottavat havainnot (7 kpl) käsitellään yksityisesti, eikä niitä kuvata julkisessa repossa ennen korjausta. Julkiset jatkotiketit:
+
+| Tiketti | Aihe | Vakavuus |
+| --- | --- | --- |
+| #776 | Kehitysriippuvuuksien (PHPCS, PHPCSUtils, WPCS) julkaistut tietoturvatiedotteet; eivät päädy palvelimelle | info |
+| #777 | Workflow-oikeuksien kirjaus ja `.gitignore`-suojat | matala |
+| #778 | Lukko-odotustestien nopeutus | info |
+| #779 | `phpcs`-hiljennysten perustelut | info |
+| #780 | Rajausvalinta tukemattomilla sivupohjilla ja upotetun median julkisuus | matala |
+| #781 | Käyttäjätunnisteiden näkyvyys oEmbedissä ja salasanan palautuksessa | matala |
+
+**Yksityisesti käsiteltäviä havaintoja lukuun ottamatta tarkistetuissa kohdissa ei havaittu muita puutteita:** REST-sisällön tyhjennys, syötteet, otteet, oEmbed-ote, SEO-kuvaus, Open Graph ja JSON-LD, chatin lähderajaus, digilehden ostajan ja manuaalisen oikeuden tarkistus, tuotesynkronoinnin oikeus- ja nonce-tarkistukset sekä polkujen sallittujen listat, ylläpitonäkymien palvelinpuolen tarkistukset, `maintenance.php`, MU-plugin, JSON-LD-skriptin rajaus, hakutermin tulostus sekä workflowjen triggerit, syötteiden käyttö skripteissä, SHA-pinnaus ja salaisuuksien käsittely. Git-historian 1 062 commitia ja 397 viitettä skannattiin säännöllisillä lausekkeilla (rajallinen kattavuus): löytyi vain testiarvoja. Teeman ja `maintenance.php`:n `phpcs`-hiljennyksistä (165 + 5 kpl) yhdenkään takaa ei löytynyt turvatonta riviä.
+
+**Ei tarkistettu (estynyt, ylläpitäjä hyväksynyt kirjatuiksi rajoituksiksi 14.12.2026):** tuotannon välimuistit, tuotannon lisäosa-asetukset (Rank Math, AcyMailingin julkiset lomakkeet), tuotannon sisältörakenne, palvelimen FTPS-varmenne sekä WooCommercen hyvitysten ja oikeuksien peruutuksen ajonaikainen käytös. `composer audit` kattaa vain kehitysriippuvuudet: WordPress-core ja lisäosat eivät ole repossa.
+
+**Kestot (PHP 8.3, 1 385 testiä):** testien yhteenlaskettu aika 10,5 s, josta 10,0 s viidessä lukon aikakatkaisua odottavassa testissä (#778). Paikallinen ajo konttikäynnistyksineen 17,9 s. CI:n `php-lint`-työ 21–35 s, josta PHPUnit 5–7 s ennen #737:ää ja 14 s sen jälkeen. Asennus, lint ja PHPCS vievät kukin 2–6 s. Kestot eivät yksin osoita testejä päällekkäisiksi, eikä tarpeettomia testejä tunnistettu.
+
 ## Yhteys tietosuojaan
 
 Tietoturva on edellytys tietosuojalle. Kun arvioit tämän dokumentin kohtia, tarkista yhteensopivuus [tietosuoja.md](tietosuoja.md):n kanssa erityisesti henkilötietojen (ilmoittautumiset, jäsenyydet, tilaukset) suojaamisen osalta.
