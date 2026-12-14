@@ -120,8 +120,9 @@ JavaScript lukitsee lisäksi lähetyspainikkeen ensimmäisen hyväksytyn
 submit-tapahtuman jälkeen, vaihtaa tekstiksi **Lähetetään…** ja ilmoittaa tilan
 ruudunlukijalle; palvelinpuolen suoja toimii myös ilman JavaScriptiä. Lomakkeella
 on lisäksi oma IP-perusteinen lähetysrajoitin (oletus 5 lähetystä / 10 min, suotimet
-`rytkoset_theme_event_feedback_rate_limit` / `..._rate_limit_window`, ei jaeta
-`inc/event-registrations.php`:n rekisteröinnin rajoittimen kanssa). Onnistunut
+`rytkoset_theme_event_feedback_rate_limit` / `..._rate_limit_window`). Mekanismi on
+teeman yhteinen rajoitin `rytkoset_theme_is_ip_rate_limited()` (`inc/rate-limit.php`,
+#737), mutta kiintiö on oma eikä jaettu ilmoittautumislomakkeen kanssa. Onnistunut
 lähetys uudelleenohjaa (PRG), joten sivun päivitys ei lähetä vastausta
 uudelleen. Reitti lähettää `noindex, nofollow`-ohjeet (`wp_robots` + Rank
 Math -suodin).

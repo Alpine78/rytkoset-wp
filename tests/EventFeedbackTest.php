@@ -690,7 +690,12 @@ final class EventFeedbackTest extends Rytkoset_Theme_Test_Case {
 		$wpdb = $GLOBALS['wpdb'];
 		$GLOBALS['wpdb'] = new class() extends Rytkoset_Test_WPDB {
 			public function query( string $query ) {
-				return false;
+				// Fail only the one-time claim; the rate limit lock keeps working.
+				if ( false !== strpos( implode( '|', array_map( 'strval', $this->last_prepare_args ) ), 'rytkoset_evt_fb_once_' ) ) {
+					return false;
+				}
+
+				return parent::query( $query );
 			}
 		};
 

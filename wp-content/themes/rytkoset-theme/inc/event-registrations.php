@@ -1415,22 +1415,6 @@ function rytkoset_theme_send_event_registration_organizer_notification( $registr
 }
 
 /**
- * Returns the client IP for the current request.
- *
- * Uses only `REMOTE_ADDR`; forwarded headers (`X-Forwarded-For` etc.) are not
- * trusted because they are client-spoofable. Behind a reverse proxy this may be
- * the proxy address, which weakens the per-IP throttle — that is an ops concern,
- * not a correctness one.
- *
- * @return string Validated IP, or empty string when unavailable.
- */
-function rytkoset_theme_get_event_registration_client_ip() {
-	$ip = isset( $_SERVER['REMOTE_ADDR'] ) ? trim( (string) wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Validated with FILTER_VALIDATE_IP below.
-
-	return filter_var( $ip, FILTER_VALIDATE_IP ) ? $ip : '';
-}
-
-/**
  * Maximum free-event registration submissions allowed per IP within the window.
  *
  * @return int
@@ -1453,50 +1437,27 @@ function rytkoset_theme_get_event_registration_rate_limit_window() {
  *
  * Lightweight abuse control: a bot bypassing the honeypot could otherwise submit
  * the public form repeatedly and trigger unbounded receipt emails (mail abuse,
- * burning the documented ~18 emails/hour host limit) and database writes. A
- * rolling window of attempt timestamps is stored in a per-IP transient. A
- * legitimate one-off registration never hits the limit. IP rotation can evade
+ * burning the documented ~18 emails/hour host limit) and database writes. Uses
+ * the shared rolling per-IP throttle `rytkoset_theme_is_ip_rate_limited()` (#737).
+ * A legitimate one-off registration never hits the limit. IP rotation can evade
  * this, so it is a mitigation, not a hard guarantee. When no IP is available
  * (e.g. CLI) the request is not blocked. Records the attempt when not limited.
  *
  * @return bool True when the submission should be blocked.
  */
 function rytkoset_theme_event_registration_is_rate_limited() {
-	$ip = rytkoset_theme_get_event_registration_client_ip();
+	$ip = rytkoset_theme_get_client_ip();
 
 	if ( '' === $ip ) {
 		return false;
 	}
 
-	$limit  = rytkoset_theme_get_event_registration_rate_limit();
-	$window = rytkoset_theme_get_event_registration_rate_limit_window();
-
-	if ( $limit <= 0 || $window <= 0 ) {
-		return false;
-	}
-
-	$key  = 'rytkoset_evt_reg_rl_' . md5( $ip );
-	$now  = time();
-	$hits = get_transient( $key );
-	$hits = is_array( $hits )
-		? array_values(
-			array_filter(
-				$hits,
-				static function ( $timestamp ) use ( $now, $window ) {
-								return ( $now - (int) $timestamp ) < $window;
-				}
-			)
-		)
-		: array();
-
-	if ( count( $hits ) >= $limit ) {
-		return true;
-	}
-
-	$hits[] = $now;
-	set_transient( $key, $hits, $window );
-
-	return false;
+	return rytkoset_theme_is_ip_rate_limited(
+		'evt_reg_rl',
+		$ip,
+		rytkoset_theme_get_event_registration_rate_limit(),
+		rytkoset_theme_get_event_registration_rate_limit_window()
+	);
 }
 
 /**
@@ -1565,71 +1526,6 @@ function rytkoset_theme_get_event_registration_event_rate_limit( $event_id ) {
 		'limit'  => absint( $cap['limit'] ?? 30 ),
 		'window' => absint( $cap['window'] ?? HOUR_IN_SECONDS ),
 	);
-}
-
-/**
- * Reserves one slot of a rolling quota under a short database lock (#751).
- *
- * The read, check and write of the quota run while holding a lock row taken with
- * `INSERT IGNORE` (the same lock helper as the messaging queue, #747), so parallel
- * requests cannot read the same count and overwrite each other's increments.
- * When the lock cannot be obtained within a short wait the reservation fails
- * closed: during a burst it is safer to refuse than to exceed the cap.
- *
- * @param string $name   Quota name; used for the lock and the transient key.
- * @param int    $limit  Slots allowed per window.
- * @param int    $window Window length in seconds.
- * @return bool True when a slot was reserved.
- */
-function rytkoset_theme_reserve_rolling_quota( $name, $limit, $window ) {
-	$name   = sanitize_key( (string) $name );
-	$limit  = absint( $limit );
-	$window = absint( $window );
-
-	if ( '' === $name || $limit <= 0 || $window <= 0 || ! function_exists( 'rytkoset_theme_acquire_event_messaging_lock' ) ) {
-		return false;
-	}
-
-	$lock = 'quota_' . $name;
-
-	for ( $attempt = 0; ! rytkoset_theme_acquire_event_messaging_lock( $lock, 10 ); $attempt++ ) {
-		if ( $attempt >= 20 ) {
-			return false;
-		}
-
-		usleep( 100000 );
-	}
-
-	try {
-		$key = 'rytkoset_quota_' . $name;
-		$now = time();
-
-		// Read the stored value, not this request's cached copy.
-		wp_cache_delete( '_transient_' . $key, 'options' );
-		wp_cache_delete( '_transient_timeout_' . $key, 'options' );
-
-		$hits = get_transient( $key );
-		$hits = is_array( $hits )
-			? array_values(
-				array_filter(
-					array_map( 'absint', $hits ),
-					static function ( $timestamp ) use ( $now, $window ) {
-						return ( $now - $timestamp ) < $window;
-					}
-				)
-			)
-			: array();
-
-		if ( count( $hits ) >= $limit ) {
-			return false;
-		}
-
-		$hits[] = $now;
-
-		return set_transient( $key, $hits, $window );
-	} finally {
-		rytkoset_theme_release_event_messaging_lock( $lock );
-	}
 }
 
 /**
