@@ -345,42 +345,58 @@
         return loadDynamicCaptionPlugin._promise;
     };
 
+    var escapeCaptionText = function (text) {
+        return String(text)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;');
+    };
+
+    var getCaptionSourceHTML = function (source) {
+        return source && source.innerHTML ? source.innerHTML.trim() : '';
+    };
+
+    // Returns caption HTML for the dynamic caption plugin, which assigns it with innerHTML.
+    // Caption markup is read only from parsed DOM content (server-rendered templates or
+    // figcaptions), never from attribute values; alt text is escaped before use.
     var getCaptionHTML = function (trigger, itemData) {
         if (!trigger) {
             return '';
         }
 
-        var directCaption = trigger.getAttribute('data-pswp-caption-html');
-        if (directCaption) {
-            return directCaption.trim();
-        }
-
-        var hiddenCaption = trigger.querySelector('.pswp-caption-source');
-        if (hiddenCaption && hiddenCaption.innerHTML) {
-            return hiddenCaption.innerHTML.trim();
-        }
-
         var figure = trigger.closest('figure');
-        var figureCaption = figure ? figure.getAttribute('data-pswp-caption-html') : '';
-        if (figureCaption) {
-            return figureCaption.trim();
+
+        // A direct-child template on a core/image figure carries the current attachment caption
+        // and wins over any caption source stored in post content.
+        var figureTemplate = figure ? figure.querySelector(':scope > template.pswp-caption-source') : null;
+        var caption = getCaptionSourceHTML(figureTemplate);
+        if (caption) {
+            return caption;
         }
 
-        var figureHiddenCaption = figure ? figure.querySelector('.pswp-caption-source') : null;
-        var figcaption = figure ? figure.querySelector('figcaption') : null;
-        if (figureHiddenCaption && figureHiddenCaption.innerHTML) {
-            return figureHiddenCaption.innerHTML.trim();
+        caption = getCaptionSourceHTML(trigger.querySelector('.pswp-caption-source'));
+        if (caption) {
+            return caption;
         }
-        if (figcaption && figcaption.innerHTML) {
-            return figcaption.innerHTML.trim();
+
+        caption = getCaptionSourceHTML(figure ? figure.querySelector('.pswp-caption-source') : null);
+        if (caption) {
+            return caption;
+        }
+
+        caption = getCaptionSourceHTML(figure ? figure.querySelector('figcaption') : null);
+        if (caption) {
+            return caption;
         }
 
         if (itemData && itemData.alt) {
-            return itemData.alt;
+            return escapeCaptionText(itemData.alt);
         }
 
         var img = trigger.querySelector('img');
-        return img && img.getAttribute('alt') ? img.getAttribute('alt') : '';
+        return img && img.getAttribute('alt') ? escapeCaptionText(img.getAttribute('alt')) : '';
     };
 
     var initLightbox = function () {

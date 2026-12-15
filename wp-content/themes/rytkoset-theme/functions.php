@@ -181,6 +181,27 @@ function rytkoset_theme_get_attachment_caption_html( $attachment_id ) {
 	return implode( '', $parts );
 }
 
+/**
+ * Wraps lightbox caption HTML in an inert template element for photoswipe-init.js.
+ *
+ * Caption markup is never transported in an attribute: the browser parses the
+ * template content as markup, so no attribute decode step can turn encoded text
+ * into elements. Template content is not rendered and not exposed to assistive
+ * technology; the lightbox reads it with innerHTML.
+ *
+ * @param string $caption_html Caption HTML from rytkoset_theme_get_attachment_caption_html().
+ * @return string
+ */
+function rytkoset_theme_get_lightbox_caption_source_html( $caption_html ) {
+	$caption_html = (string) $caption_html;
+
+	if ( '' === $caption_html ) {
+		return '';
+	}
+
+	return '<template class="pswp-caption-source">' . wp_kses_post( $caption_html ) . '</template>';
+}
+
 function rytkoset_theme_setup() {
 	// Otsikkotagi WP:n hallintaan
 	add_theme_support( 'title-tag' );
@@ -831,7 +852,10 @@ add_action( 'wp_enqueue_scripts', 'rytkoset_theme_scripts' );
  * Adds up-to-date attachment caption metadata to Gutenberg image blocks.
  *
  * Visible figcaptions in post content may be stale, because Gutenberg stores them in post_content.
- * PhotoSwipe reads this data attribute first so media library edits take effect without rewriting content.
+ * The full lightbox caption is added as a direct-child template.pswp-caption-source, which
+ * photoswipe-init.js prefers, so media library edits take effect without rewriting content.
+ * Caption text is passed to preg_replace_callback() closures, never into a replacement
+ * string, so "$1" or backslashes in captions stay literal.
  *
  * @param string $block_content Rendered block HTML.
  * @param array  $block         Parsed block data.
@@ -846,64 +870,81 @@ function rytkoset_theme_inject_image_caption_metadata( $block_content, $block ) 
 		return $block_content;
 	}
 
-	$has_caption_attr = false !== strpos( $block_content, 'data-pswp-caption-html=' );
-	$has_item_id_attr = false !== strpos( $block_content, 'data-pswp-item-id=' );
-
-	if ( $has_caption_attr && $has_item_id_attr ) {
+	if ( ! preg_match( '/<figure\b/i', $block_content ) ) {
 		return $block_content;
 	}
 
-	$attachment_id        = isset( $block['attrs']['id'] ) ? (int) $block['attrs']['id'] : 0;
-	$item_id              = $attachment_id > 0 ? (string) $attachment_id : '';
-	$caption_html         = rytkoset_theme_get_attachment_caption_html( $attachment_id );
+	$attachment_id = isset( $block['attrs']['id'] ) ? (int) $block['attrs']['id'] : 0;
+
+	if ( $attachment_id <= 0 ) {
+		return $block_content;
+	}
+
+	$item_id              = (string) $attachment_id;
+	$caption_source_html  = rytkoset_theme_get_lightbox_caption_source_html(
+		rytkoset_theme_get_attachment_caption_html( $attachment_id )
+	);
 	$visible_caption_html = rytkoset_theme_get_attachment_visible_caption_html( $attachment_id );
 
-	if ( '' === $caption_html && '' === $item_id ) {
-		return $block_content;
-	}
-
-	$block_content = preg_replace_callback(
-		'/<figure\b/',
-		static function ( $matches ) use ( $caption_html, $item_id, $has_caption_attr, $has_item_id_attr ) {
-					$attributes = '';
-
-			if ( ! $has_caption_attr && '' !== $caption_html ) {
-				$attributes .= ' data-pswp-caption-html="' . esc_attr( $caption_html ) . '"';
-			}
-
-			if ( ! $has_item_id_attr && '' !== $item_id ) {
-				$attributes .= ' data-pswp-item-id="' . esc_attr( $item_id ) . '"';
-			}
-
-					return '<figure' . $attributes;
-		},
-		$block_content,
-		1
-	);
-
-	if ( preg_match( '/<figcaption\b[^>]*>/i', $block_content ) ) {
-		if ( '' === $visible_caption_html ) {
-			return $block_content;
-		}
-
-		return preg_replace(
-			'/(<figcaption\b[^>]*>).*?(<\/figcaption>)/is',
-			'$1' . wp_kses_post( $visible_caption_html ) . '$2',
+	if ( false === strpos( $block_content, 'data-pswp-item-id=' ) ) {
+		$block_content = preg_replace_callback(
+			'/<figure\b/i',
+			static function ( $matches ) use ( $item_id ) {
+				return $matches[0] . ' data-pswp-item-id="' . esc_attr( $item_id ) . '"';
+			},
 			$block_content,
 			1
 		);
 	}
 
-	if ( '' === $visible_caption_html ) {
+	$has_figcaption = (bool) preg_match( '/<figcaption\b[^>]*>/i', $block_content );
+
+	if ( $has_figcaption && '' !== $visible_caption_html ) {
+		$block_content = preg_replace_callback(
+			'/(<figcaption\b[^>]*>).*?(<\/figcaption>)/is',
+			static function ( $matches ) use ( $visible_caption_html ) {
+				return $matches[1] . wp_kses_post( $visible_caption_html ) . $matches[2];
+			},
+			$block_content,
+			1
+		);
+	} elseif ( ! $has_figcaption && '' !== $visible_caption_html ) {
+		$figure_end = strripos( $block_content, '</figure>' );
+
+		if ( false !== $figure_end ) {
+			$block_content  = substr_replace(
+				$block_content,
+				'<figcaption class="wp-element-caption">' . wp_kses_post( $visible_caption_html ) . '</figcaption>',
+				$figure_end,
+				0
+			);
+			$has_figcaption = true;
+		}
+	}
+
+	if ( '' === $caption_source_html ) {
 		return $block_content;
 	}
 
-	return preg_replace(
-		'/<\/figure>\s*$/',
-		'<figcaption class="wp-element-caption">' . wp_kses_post( $visible_caption_html ) . '</figcaption></figure>',
-		$block_content,
-		1
-	);
+	// Keep the figcaption as the figure's last child: the template goes right before it.
+	if ( $has_figcaption ) {
+		return preg_replace_callback(
+			'/<figcaption\b/i',
+			static function ( $matches ) use ( $caption_source_html ) {
+				return $caption_source_html . $matches[0];
+			},
+			$block_content,
+			1
+		);
+	}
+
+	$figure_end = strripos( $block_content, '</figure>' );
+
+	if ( false === $figure_end ) {
+		return $block_content;
+	}
+
+	return substr_replace( $block_content, $caption_source_html, $figure_end, 0 );
 }
 add_filter( 'render_block', 'rytkoset_theme_inject_image_caption_metadata', 10, 2 );
 

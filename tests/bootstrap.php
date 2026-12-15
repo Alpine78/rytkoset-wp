@@ -54,6 +54,7 @@ $GLOBALS['rytkoset_test_redirects']    = array(); // captured wp_safe_redirect()
 $GLOBALS['rytkoset_test_locale']       = 'fi_FI'; // determine_locale()/get_locale()
 $GLOBALS['rytkoset_test_is_admin']     = false;   // is_admin()
 $GLOBALS['rytkoset_test_is_singular']  = false;   // is_singular()
+$GLOBALS['rytkoset_test_attachment_image_src'] = array(); // [attachment_id] => [url, width, height]
 $GLOBALS['rytkoset_test_queried_id']   = 0;       // get_queried_object_id()
 $GLOBALS['rytkoset_test_has_excerpt']  = array(); // [post_id] => bool (has_excerpt())
 $GLOBALS['rytkoset_test_wc_notices']   = array(); // ["type:message"] => true (wc_has_notice())
@@ -105,6 +106,7 @@ function rytkoset_test_reset(): void {
 	$GLOBALS['rytkoset_test_locale']        = 'fi_FI';
 	$GLOBALS['rytkoset_test_is_admin']      = false;
 	$GLOBALS['rytkoset_test_is_singular']   = false;
+	$GLOBALS['rytkoset_test_attachment_image_src'] = array();
 	$GLOBALS['rytkoset_test_queried_id']    = 0;
 	$GLOBALS['rytkoset_test_has_excerpt']   = array();
 	$GLOBALS['rytkoset_test_wc_notices']    = array();
@@ -2262,6 +2264,17 @@ function admin_url( $path = '', $scheme = 'admin' ) {
 
 function wp_get_attachment_caption( $attachment_id ) {
 	return (string) get_post_meta( (int) $attachment_id, '_wp_attachment_caption', true );
+}
+
+// Image sources for the album gallery renderer; every size returns the registered source.
+function wp_get_attachment_image_src( $attachment_id, $size = 'thumbnail' ) {
+	$src = $GLOBALS['rytkoset_test_attachment_image_src'][ (int) $attachment_id ] ?? null;
+
+	return is_array( $src ) ? $src : false;
+}
+
+function wp_get_attachment_image_srcset( $attachment_id, $size = 'medium' ) {
+	return false;
 }
 
 function post_password_required( $post = null ): bool {
