@@ -78,6 +78,23 @@ koskevia ylläpidon hyvitys- ja peruutusmuistutuksia varten.
 Jos jäsenyystietojen tallennus epäonnistuu, tilaus jää uudelleen
 käsiteltäväksi ja ylläpidon tilausmuistiinpano ohjaa tarkistamaan saajan tiedot.
 
+### Lahjajäsenyyden tuoteluonnos (#783)
+
+Avaa **Tuotteet → Kaikki tuotteet** ja valitse tavallisen henkilö-, perhe-
+tai ainaisjäsenmaksutuotteen riviltä **Luo lahjatuotteen luonnos**. Toiminto
+kopioi jäsenmaksutyypin, hinnan ja veroasetukset uuteen virtuaaliseen
+tuotteeseen. Määräaikaisessa lahjassa kopioituvat myös jäsenkausi ja
+voimassaolopäivä. Muokkaa uuden luonnoksen nimeä, kuvausta, hintaa ja SKU:ta
+tarpeen mukaan. Jäsenkauden vaihtuessa luo uusi lahjaluonnos uuden kauden
+jäsenmaksutuotteesta.
+
+Lahjatuote pysyy poissa myynnistä, kunnes lahjakassa on käytettävissä.
+Luonnoksia voi valmistella kussakin ympäristössä. Tuotteiden synkronoinnin ZIP-siirto
+ohittaa ne. Jos luonnos lisätään tilaukselle käsin, maksulinkki on poissa
+käytöstä, ja tilaukseen kirjataan ylläpidon muistiinpano, jos tilaus
+siirretään käsittelyyn. Tällaisen tilauksen jäsenmaksurivit odottavat
+ylläpidon tarkistusta, myös silloin kun tilauksessa on tavallinen jäsenmaksu.
+
 ### Rakenteiset jäsenkentät kassalla
 
 Toteutus seuraa tapahtuman osallistujakenttien mallia (`inc/woocommerce-event-registration.php`, `docs/woocommerce-event-registration.md`):

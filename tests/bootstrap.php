@@ -281,6 +281,10 @@ class WC_Product {
 		return $this->meta[ $key ] ?? '';
 	}
 
+	public function meta_exists( string $key ): bool {
+		return array_key_exists( $key, $this->meta );
+	}
+
 	public function get_id(): int {
 		return $this->id;
 	}
@@ -317,6 +321,10 @@ class WC_Product {
 		return (string) ( $this->meta['_catalog_visibility'] ?? 'visible' );
 	}
 
+	public function set_catalog_visibility( string $visibility ): void {
+		$this->meta['_catalog_visibility'] = $visibility;
+	}
+
 	public function is_purchasable(): bool {
 		return (bool) ( $this->meta['_is_purchasable'] ?? true );
 	}
@@ -349,6 +357,18 @@ class WC_Product {
 
 	public function is_virtual(): bool {
 		return 'yes' === ( $this->meta['_virtual'] ?? 'no' );
+	}
+
+	public function set_virtual( bool $virtual ): void {
+		$this->meta['_virtual'] = $virtual ? 'yes' : 'no';
+	}
+
+	public function set_sold_individually( bool $sold_individually ): void {
+		$this->meta['_sold_individually'] = $sold_individually ? 'yes' : 'no';
+	}
+
+	public function is_sold_individually(): bool {
+		return 'yes' === ( $this->meta['_sold_individually'] ?? 'no' );
 	}
 
 	public function needs_shipping(): bool {
@@ -423,8 +443,6 @@ class WC_Admin_Meta_Boxes {
 
 /**
  * Minimal stand-in for a WooCommerce order line item (WC_Order_Item_Product).
- *
- * The theme only calls get_product()/get_name()/get_quantity() on order items.
  */
 class Rytkoset_Test_Order_Item {
 	private WC_Product $product;
@@ -450,8 +468,16 @@ class Rytkoset_Test_Order_Item {
 		return 1;
 	}
 
+	public function get_id(): int {
+		return 0;
+	}
+
 	public function get_product_id(): int {
 		return $this->product->get_parent_id() ?: $this->product->get_id();
+	}
+
+	public function get_variation_id(): int {
+		return $this->product->get_parent_id() ? $this->product->get_id() : 0;
 	}
 
 	public function get_product(): WC_Product {
@@ -466,6 +492,7 @@ class Rytkoset_Test_Order_Item {
 		return $this->quantity;
 	}
 }
+class_alias( Rytkoset_Test_Order_Item::class, 'WC_Order_Item_Product' );
 
 class WC_Coupon {
 	/** @var array<string,mixed> */
@@ -530,6 +557,10 @@ class WC_Order {
 
 	public function update_meta_data( string $key, $value ): void {
 		$this->meta[ $key ] = $value;
+	}
+
+	public function save_meta_data(): void {
+		++$this->save_count;
 	}
 
 	public function get_user_id(): int {
@@ -1533,6 +1564,10 @@ function get_post_meta( $post_id, $key = '', $single = false ) {
 	return null === $value ? array() : array( $value );
 }
 
+function metadata_exists( $meta_type, $object_id, $meta_key ) {
+	return 'post' === $meta_type && array_key_exists( $meta_key, $GLOBALS['rytkoset_test_post_meta'][ (int) $object_id ] ?? array() );
+}
+
 function update_post_meta( $post_id, $key, $value ): bool {
 	if ( ! empty( $GLOBALS['rytkoset_test_meta_write_failures'][ (int) $post_id ][ $key ] ) ) {
 		return false;
@@ -2365,6 +2400,7 @@ $rytkoset_theme_inc = dirname( __DIR__ ) . '/wp-content/themes/rytkoset-theme/in
 require_once $rytkoset_theme_inc . '/user-membership.php';
 require_once $rytkoset_theme_inc . '/user-memberships-admin.php';
 require_once $rytkoset_theme_inc . '/woocommerce-membership.php';
+require_once $rytkoset_theme_inc . '/woocommerce-gift-membership.php';
 require_once $rytkoset_theme_inc . '/woocommerce-member-coupon.php';
 require_once $rytkoset_theme_inc . '/digital-magazines.php';
 require_once $rytkoset_theme_inc . '/digital-magazine-access.php';
