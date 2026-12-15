@@ -268,6 +268,14 @@ tarkistaa sähköpostin edelleen manipuloidun Store API -pyynnön varalta.
 
 Jokainen osto päivittää jäsenyyden erikseen: uusi kausi (uusi tilaus = uusi order meta = uusi käsittely) jatkaa jäsenyyttä, kun voimassaolopäivä on edellistä myöhäisempi. Manuaalinen profiilipäivitys toimii normaalisti myös automaattisten päivitysten rinnalla.
 
+Tilauksen jäsenyyden tallennus saa käsittelijän varmistaman saajan
+käyttäjätunnisteen parametrina. Tavallinen tilaus ratkaisee saajan nykyisten
+tilaus- ja kirjautumistietojen perusteella ja lähettää jäsenyyden kuittauksen
+tallennuksen jälkeen tarvittaessa. Perhe-edun voimassaolo päivitetään erikseen
+päätilille ennen tilaukselta tulevien perhejäsenrivien käsittelyä.
+Tilausstatus ja odottavan tilauksen kytkentä sähköpostin vahvistuksen jälkeen
+käyttävät samaa käsittelyä.
+
 ### Hyvitetty tai peruttu jäsenmaksutilaus (#746)
 
 Jäsenyyttä **ei poisteta automaattisesti**, kun sen asettanut tilaus

@@ -2278,6 +2278,37 @@ function rytkoset_theme_send_family_member_account_notice_email( $email, $needs_
 }
 
 /**
+ * Applies an order's family entitlement to the selected primary account.
+ *
+ * @param int   $user_id    Primary account. The caller resolves the beneficiary.
+ * @param array $membership Validated family membership with a period and expiry date.
+ * @return bool|WP_Error True when updated, false when the existing entitlement covers it.
+ */
+function rytkoset_theme_apply_order_family_entitlement( $user_id, $membership ) {
+	$membership = is_array( $membership ) ? $membership : array();
+	$period     = $membership['period'] ?? '';
+	$expires    = $membership['expires'] ?? '';
+
+	if ( 'family' !== ( $membership['type'] ?? '' ) || ! is_string( $period ) || '' === $period || ! is_string( $expires ) || '' === $expires ) {
+		return new WP_Error( 'rytkoset_invalid_order_family_membership', __( 'Perhejäsenyyden kausi ja voimassaolopäivä ovat pakollisia.', 'rytkoset-theme' ) );
+	}
+
+	$current_family_membership = rytkoset_theme_get_user_family_membership( $user_id );
+	$explicit_period           = (string) get_user_meta( $user_id, rytkoset_theme_get_family_membership_period_meta_key(), true );
+	$explicit_expires          = (string) get_user_meta( $user_id, rytkoset_theme_get_family_membership_expires_meta_key(), true );
+	$has_explicit_entitlement  = '' !== $explicit_period || '' !== $explicit_expires;
+	$current_covers_new        = $has_explicit_entitlement
+		&& rytkoset_theme_user_membership_is_active( $current_family_membership )
+		&& $current_family_membership['expires'] >= $expires;
+
+	if ( $current_covers_new ) {
+		return false;
+	}
+
+	return rytkoset_theme_update_user_family_membership( $user_id, $period, $expires );
+}
+
+/**
  * Persists family checkout rows under the order's primary account (#519).
  *
  * Existing accounts are linked immediately. Unknown emails become
@@ -2309,34 +2340,20 @@ function rytkoset_theme_process_family_members_from_order( $order ) {
 		return false;
 	}
 
-	$current_family_membership = rytkoset_theme_get_user_family_membership( $primary_user_id );
-	$explicit_period           = (string) get_user_meta( $primary_user_id, rytkoset_theme_get_family_membership_period_meta_key(), true );
-	$explicit_expires          = (string) get_user_meta( $primary_user_id, rytkoset_theme_get_family_membership_expires_meta_key(), true );
-	$has_explicit_entitlement  = '' !== $explicit_period || '' !== $explicit_expires;
-	$current_covers_new        = $has_explicit_entitlement
-		&& rytkoset_theme_user_membership_is_active( $current_family_membership )
-		&& $current_family_membership['expires'] >= $family_membership['expires'];
+	$entitlement_updated = rytkoset_theme_apply_order_family_entitlement( $primary_user_id, $family_membership );
 
-	if ( ! $current_covers_new ) {
-		$entitlement_updated = rytkoset_theme_update_user_family_membership(
-			$primary_user_id,
-			$family_membership['period'],
-			$family_membership['expires']
+	if ( is_wp_error( $entitlement_updated ) ) {
+		$order->add_order_note(
+			sprintf(
+				/* translators: %s: family-benefit validation error. */
+				__( 'Perhejäsenyyden voimassaoloa ei voitu tallentaa päätilille: %s', 'rytkoset-theme' ),
+				$entitlement_updated->get_error_message()
+			),
+			false
 		);
+		$order->save();
 
-		if ( is_wp_error( $entitlement_updated ) ) {
-			$order->add_order_note(
-				sprintf(
-					/* translators: %s: family-benefit validation error. */
-					__( 'Perhejäsenyyden voimassaoloa ei voitu tallentaa päätilille: %s', 'rytkoset-theme' ),
-					$entitlement_updated->get_error_message()
-				),
-				false
-			);
-			$order->save();
-
-			return $entitlement_updated;
-		}
+		return $entitlement_updated;
 	}
 
 	$primary_user   = get_userdata( $primary_user_id );
@@ -2712,18 +2729,67 @@ function rytkoset_theme_apply_membership_from_order( $order ) {
 		return;
 	}
 
+	$result = rytkoset_theme_apply_order_membership_to_beneficiary( $order, $user_id, $membership );
+
+	if ( is_wp_error( $result ) ) {
+		$order->add_order_note(
+			sprintf(
+				/* translators: %s: membership application error. */
+				__( 'Jäsenyyttä ei aktivoitu: %s Tilausta ei merkitty käsitellyksi.', 'rytkoset-theme' ),
+				$result->get_error_message()
+			),
+			false
+		);
+		$order->save();
+	} elseif ( true === $result ) {
+		rytkoset_theme_send_membership_confirmation_email( $user_id );
+	}
+}
+
+/**
+ * Applies a validated order membership to the selected beneficiary.
+ *
+ * The caller resolves the beneficiary and authorizes the order for processing.
+ * The caller also decides how to notify the beneficiary.
+ *
+ * @param WC_Order $order      WooCommerce order object.
+ * @param int      $user_id    Beneficiary user ID.
+ * @param array    $membership Resolved membership type, period and expiry date.
+ * @return bool|WP_Error Whether the beneficiary's own membership became active, or an application error.
+ */
+function rytkoset_theme_apply_order_membership_to_beneficiary( $order, $user_id, $membership ) {
+	if ( '' !== (string) $order->get_meta( rytkoset_theme_get_membership_order_processed_meta_key(), true ) ) {
+		return false;
+	}
+
+	$user = get_userdata( $user_id );
+	if ( ! $user instanceof WP_User ) {
+		return new WP_Error( 'rytkoset_invalid_order_beneficiary', __( 'Jäsenyyden saajan käyttäjätiliä ei löytynyt.', 'rytkoset-theme' ) );
+	}
+
+	$membership  = is_array( $membership ) ? $membership : array();
+	$type        = $membership['type'] ?? '';
+	$period      = $membership['period'] ?? '';
+	$expires     = $membership['expires'] ?? '';
+	$is_lifetime = 'lifetime' === $type;
+	$valid_term  = is_string( $period ) && '' !== $period && rytkoset_theme_sanitize_user_membership_period( $period ) === $period
+		&& is_string( $expires ) && '' !== $expires && rytkoset_theme_sanitize_user_membership_expires( $expires ) === $expires;
+
+	if ( ! $is_lifetime && ( ! rytkoset_theme_user_membership_type_is_time_bound( $type ) || ! $valid_term ) ) {
+		return new WP_Error( 'rytkoset_invalid_order_membership', __( 'Tilauksen jäsenyystiedot ovat puutteelliset tai virheelliset.', 'rytkoset-theme' ) );
+	}
+
 	$current = rytkoset_theme_get_user_membership( $user_id );
 
 	// A purchase must never shorten an existing membership. Lifetime is permanent, and a
 	// time-bound purchase that does not extend the current expiry date is ignored so a
 	// mistaken or duplicate order cannot reduce a member's standing.
-	if ( 'lifetime' !== $membership['type'] ) {
+	if ( ! $is_lifetime ) {
 		$current_covers_new = 'lifetime' === $current['type']
 			|| (
 				rytkoset_theme_user_has_own_active_membership( $user_id )
 				&& '' !== $current['expires']
-				&& '' !== $membership['expires']
-				&& $current['expires'] >= $membership['expires']
+				&& $current['expires'] >= $expires
 			);
 
 		if ( $current_covers_new ) {
@@ -2735,50 +2801,77 @@ function rytkoset_theme_apply_membership_from_order( $order ) {
 				false
 			);
 			$order->save();
-			return;
+			return false;
 		}
 	}
 
-	$was_active  = rytkoset_theme_user_has_own_active_membership( $user_id );
-	$type_key    = rytkoset_theme_get_user_membership_type_meta_key();
-	$period_key  = rytkoset_theme_get_user_membership_period_meta_key();
-	$expires_key = rytkoset_theme_get_user_membership_expires_meta_key();
+	$was_active = rytkoset_theme_user_has_own_active_membership( $user_id );
+	$values     = array(
+		rytkoset_theme_get_user_membership_type_meta_key() => $type,
+		rytkoset_theme_get_user_membership_period_meta_key() => $is_lifetime ? null : $period,
+		rytkoset_theme_get_user_membership_expires_meta_key() => $is_lifetime ? null : $expires,
+	);
+	$previous   = array();
 
-	update_user_meta( $user_id, $type_key, $membership['type'] );
+	foreach ( $values as $key => $value ) {
+		$before = get_user_meta( $user_id, $key )[0] ?? null;
+		if ( $before === $value ) {
+			continue;
+		}
 
-	if ( 'lifetime' === $membership['type'] ) {
-		delete_user_meta( $user_id, $period_key );
-		delete_user_meta( $user_id, $expires_key );
-	} else {
-		update_user_meta( $user_id, $period_key, $membership['period'] );
-		update_user_meta( $user_id, $expires_key, $membership['expires'] );
+		if ( null === $value ) {
+			delete_user_meta( $user_id, $key );
+		} else {
+			update_user_meta( $user_id, $key, $value );
+		}
+
+		if ( ( get_user_meta( $user_id, $key )[0] ?? null ) !== $value ) {
+			// Restore earlier writes that still contain the value set by this attempt.
+			foreach ( array_reverse( $previous, true ) as $changed_key => $old_value ) {
+				if ( ( get_user_meta( $user_id, $changed_key )[0] ?? null ) !== $values[ $changed_key ] ) {
+					continue;
+				}
+
+				if ( null === $old_value ) {
+					delete_user_meta( $user_id, $changed_key );
+				} else {
+					update_user_meta( $user_id, $changed_key, wp_slash( $old_value ) );
+				}
+			}
+
+			return new WP_Error(
+				'rytkoset_order_membership_save_failed',
+				__( 'Jäsenyystietoja ei voitu tallentaa kokonaan. Tarkista saajan jäsenyystiedot ennen uudelleenkäsittelyä.', 'rytkoset-theme' )
+			);
+		}
+
+		$previous[ $key ] = $before;
 	}
 
-	$user       = get_userdata( $user_id );
-	$type_label = rytkoset_theme_get_user_membership_type_label( $membership['type'] );
+	$type_label = rytkoset_theme_get_user_membership_type_label( $type );
 
 	$note_parts = array(
 		sprintf(
 			/* translators: 1: WordPress username, 2: membership type label. */
 			__( 'Jäsenyystiedot päivitetty automaattisesti käyttäjälle %1$s (%2$s).', 'rytkoset-theme' ),
-			$user instanceof WP_User ? $user->user_login : (string) $user_id,
+			$user->user_login,
 			$type_label
 		),
 	);
 
-	if ( '' !== $membership['period'] ) {
+	if ( is_string( $period ) && '' !== $period ) {
 		$note_parts[] = sprintf(
 			/* translators: %s: membership period (e.g. 2026-2029). */
 			__( 'Jäsenkausi: %s.', 'rytkoset-theme' ),
-			$membership['period']
+			$period
 		);
 	}
 
-	if ( '' !== $membership['expires'] ) {
+	if ( is_string( $expires ) && '' !== $expires ) {
 		$note_parts[] = sprintf(
 			/* translators: %s: expiry date (d.m.Y). */
 			__( 'Voimassa asti: %s.', 'rytkoset-theme' ),
-			rytkoset_theme_get_user_membership_expires_display( $membership['expires'] )
+			rytkoset_theme_get_user_membership_expires_display( $expires )
 		);
 	}
 
@@ -2789,9 +2882,7 @@ function rytkoset_theme_apply_membership_from_order( $order ) {
 	$order->add_order_note( implode( ' ', $note_parts ), false );
 	$order->save();
 
-	if ( ! $was_active && $is_now_active ) {
-		rytkoset_theme_send_membership_confirmation_email( $user_id );
-	}
+	return ! $was_active && $is_now_active;
 }
 
 /**
@@ -3130,8 +3221,7 @@ function rytkoset_theme_apply_membership_for_verified_user( $user_id ) {
 	}
 
 	foreach ( rytkoset_theme_get_awaiting_membership_orders_for_email( (string) $user->user_email ) as $order ) {
-		rytkoset_theme_apply_membership_from_order( $order );
-		rytkoset_theme_process_family_members_from_order( $order );
+		rytkoset_theme_maybe_apply_membership_from_order( $order->get_id(), $order );
 	}
 
 	foreach ( rytkoset_theme_get_pending_family_primary_user_ids_for_email( (string) $user->user_email ) as $primary_user_id ) {
