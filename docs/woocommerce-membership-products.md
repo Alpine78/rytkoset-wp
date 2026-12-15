@@ -70,6 +70,14 @@ Ainaisjäsenyys (`lifetime`) ei tarvitse jäsenkautta eikä voimassaolopäivää
 
 Maksetun tilauksen käsittely käyttää samoja sääntöjä. Puutteellisesta tuotteesta ei kirjoiteta käyttäjälle vajaata jäsenyyttä eikä tilaukselle aseteta `_rytkoset_membership_order_processed`-lukitusta. Ylläpidolle jää tilausmuistiinpano, joka nimeää puuttuvan tiedon. Kun tuotteen asetukset on korjattu, tilaus voidaan käsitellä turvallisesti uudelleen. Onnistunut käsittely ja nykyinen ”jäsenyyttä ei koskaan lyhennetä” -haara merkitään edelleen käsitellyiksi, joten statuskoukku ei tee niitä kahdesti.
 
+Tilauskäsittely ratkaisee jäsenyyden saajan ennen käyttäjämetan tallentamista.
+Saajan valinta, jäsenyyden tallennus ja jäsenyyden kuittaus ovat erillisiä
+vaiheita. Perhejäsenmaksun voimassaolo kohdistetaan päätilille erillään
+perheenjäsenten tilikytkennöistä. Saajan tunniste tallennetaan tilausta
+koskevia ylläpidon hyvitys- ja peruutusmuistutuksia varten.
+Jos jäsenyystietojen tallennus epäonnistuu, tilaus jää uudelleen
+käsiteltäväksi ja ylläpidon tilausmuistiinpano ohjaa tarkistamaan saajan tiedot.
+
 ### Rakenteiset jäsenkentät kassalla
 
 Toteutus seuraa tapahtuman osallistujakenttien mallia (`inc/woocommerce-event-registration.php`, `docs/woocommerce-event-registration.md`):
