@@ -78,6 +78,19 @@ koskevia ylläpidon hyvitys- ja peruutusmuistutuksia varten.
 Jos jäsenyystietojen tallennus epäonnistuu, tilaus jää uudelleen
 käsiteltäväksi ja ylläpidon tilausmuistiinpano ohjaa tarkistamaan saajan tiedot.
 
+### Jäsenmaksutuotteen ostotapa (#783)
+
+Henkilö-, perhe- ja ainaisjäsenmaksulla käytetään kullekin yhtä tuotetta.
+Tuotesivulta valitaan **Osta itselle** tai **Osta lahjaksi**. Hinta,
+jäsenkausi ja voimassaolopäivä määritetään WooCommercen tuoteasetuksissa.
+
+Lahjavalinta näkyy toistaiseksi kaupan ylläpidolle esikatseluna. Lahjarivi
+näkyy ostoskorissa tekstillä **Ostotapa: Lahjaksi**. Ostoskorin voi maksaa,
+kun esikatselurivi on poistettu. Jäsenkuponkia ei voi käyttää lahjarivin
+sisältävään ostoskoriin. Lahjavalinta säilyy tilausrivillä myös tuotteen
+asetusten muuttuessa. Lahjakassan vastaanottajakentät ja toimitusajastus
+lisätään seuraavassa vaiheessa.
+
 ### Rakenteiset jäsenkentät kassalla
 
 Toteutus seuraa tapahtuman osallistujakenttien mallia (`inc/woocommerce-event-registration.php`, `docs/woocommerce-event-registration.md`):
