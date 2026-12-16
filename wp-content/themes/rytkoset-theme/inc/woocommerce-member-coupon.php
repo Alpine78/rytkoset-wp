@@ -96,13 +96,21 @@ add_action( 'woocommerce_coupon_options_save', 'rytkoset_theme_save_member_coupo
  *
  * @param bool            $valid     Current validity.
  * @param WC_Coupon|mixed $coupon    Coupon being validated.
- * @param mixed           $discounts WC_Discounts instance (unused).
+ * @param mixed           $discounts WC_Discounts instance.
  * @return bool
  * @throws Exception When a member coupon is used without an active membership.
  */
 function rytkoset_theme_validate_member_coupon( $valid, $coupon, $discounts ) {
 	if ( ! rytkoset_theme_coupon_requires_active_membership( $coupon ) ) {
 		return $valid;
+	}
+
+	$discounted = $discounts instanceof WC_Discounts ? $discounts->get_object() : null;
+	if (
+		( $discounted instanceof WC_Cart && rytkoset_theme_contains_gift_membership_items( $discounted->get_cart() ) )
+		|| ( $discounted instanceof WC_Order && rytkoset_theme_order_has_gift_membership( $discounted ) )
+	) {
+		throw new Exception( esc_html__( 'Jäsenalennusta ei voi käyttää lahjajäsenyyden sisältävään ostoskoriin.', 'rytkoset-theme' ) );
 	}
 
 	if ( is_user_logged_in() && rytkoset_theme_user_is_active_member() ) {

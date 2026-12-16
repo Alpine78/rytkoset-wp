@@ -75,6 +75,7 @@ $GLOBALS['rytkoset_test_hooks'] = array(); // [tag] => array of array{0:int prio
  * @return void
  */
 function rytkoset_test_reset(): void {
+	$_GET  = array();
 	$_POST = array();
 	$GLOBALS['rytkoset_test_enqueued_styles'] = array();
 	$GLOBALS['rytkoset_test_user_meta']     = array();
@@ -329,6 +330,10 @@ class WC_Product {
 		return (bool) ( $this->meta['_is_purchasable'] ?? true );
 	}
 
+	public function is_type( string $type ): bool {
+		return $type === ( $this->meta['_type'] ?? 'simple' );
+	}
+
 	public function backorders_allowed(): bool {
 		return (bool) ( $this->meta['_backorders_allowed'] ?? false );
 	}
@@ -424,6 +429,19 @@ class Rytkoset_Test_Cart {
 	/** @return array<int,array<string,mixed>> */
 	public function get_cart(): array {
 		return $this->items;
+	}
+
+	public function remove_cart_item( $key ): void {
+		unset( $this->items[ $key ] );
+	}
+}
+class_alias( Rytkoset_Test_Cart::class, 'WC_Cart' );
+
+class WC_Discounts {
+	public function __construct( private object $discounted ) {}
+
+	public function get_object(): object {
+		return $this->discounted;
 	}
 }
 

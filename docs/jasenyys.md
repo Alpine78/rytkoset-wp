@@ -276,11 +276,11 @@ päätilille ennen tilaukselta tulevien perhejäsenrivien käsittelyä.
 Tilausstatus ja odottavan tilauksen kytkentä sähköpostin vahvistuksen jälkeen
 käyttävät samaa käsittelyä.
 
-Lahjajäsenyyttä valmistellaan erillisillä tuoteluonnoksilla (#783).
-WooCommerce tallentaa lahjamerkinnän tilausriville, jos ylläpito lisää
-lahjatuotteen tilaukseen käsin. Tavallinen jäsenmaksukäsittely ohittaa koko
-tilauksen, jos mukana on tällainen rivi. Sama suoja toimii sen jälkeen,
-kun alkuperäinen tuote on poistettu.
+Lahjaostos valitaan tavallisen jäsenmaksutuotteen sivulta (#783).
+Ostotapa kulkee ostoskoririviltä tilausriville. Tavallinen
+jäsenmaksukäsittely ohittaa esikatselun lahjarivin sisältävän tilauksen.
+Sama suoja toimii myös tuotteen asetusten muuttuessa tai tuotteen
+poistamisen jälkeen.
 
 ### Hyvitetty tai peruttu jäsenmaksutilaus (#746)
 

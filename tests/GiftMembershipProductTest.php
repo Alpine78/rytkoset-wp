@@ -1,6 +1,6 @@
 <?php
 /**
- * Gift draft isolation in product, cart and order processing.
+ * Gift purchase mode and legacy draft isolation.
  *
  * @package Rytkoset\Tests
  */
@@ -8,6 +8,109 @@
 declare( strict_types=1 );
 
 final class GiftMembershipProductTest extends Rytkoset_Theme_Test_Case {
+
+	public function test_same_product_supports_own_and_staff_gift_purchase_modes(): void {
+		$product = $this->ordinary_membership_product();
+		rytkoset_test_register_user( 12, 'staff@example.test', 'Staff' );
+		$GLOBALS['rytkoset_test_current_user'] = 12;
+		$GLOBALS['rytkoset_test_caps']['manage_woocommerce'] = true;
+
+		$this->assertTrue( rytkoset_theme_can_preview_gift_purchase( $product ) );
+		$this->assertSame( array(), apply_filters( 'woocommerce_add_cart_item_data', array(), 80 ) );
+
+		$_POST['add-to-cart'] = '80';
+		$_GET[ RYTKOSET_GIFT_MEMBERSHIP_CART_FIELD ] = '80';
+		$this->assertTrue( apply_filters( 'woocommerce_add_to_cart_validation', true, 80 ) );
+		$gift = apply_filters( 'woocommerce_add_cart_item_data', array(), 80 );
+		$this->assertSame( array( RYTKOSET_GIFT_MEMBERSHIP_CART_FIELD => 'yes' ), $gift );
+		$this->assertSame( array(), apply_filters( 'woocommerce_add_cart_item_data', array(), 81 ) );
+
+		$line = new Rytkoset_Test_Order_Item( $product );
+		do_action( 'woocommerce_checkout_create_order_line_item', $line, 'gift', $gift );
+		$this->assertSame( 'yes', $line->get_meta( RYTKOSET_GIFT_MEMBERSHIP_LINE_META ) );
+		$this->assertSame( $gift, apply_filters( 'woocommerce_order_again_cart_item_data', array(), $line ) );
+		$this->assertFalse( apply_filters( 'woocommerce_add_to_cart_validation', true, 80, 1, 0, array(), $gift ) );
+	}
+
+	public function test_gift_choice_never_falls_back_to_an_ordinary_purchase(): void {
+		$product = $this->ordinary_membership_product();
+		rytkoset_test_register_user( 12, 'buyer@example.test', 'Buyer' );
+		$GLOBALS['rytkoset_test_current_user'] = 12;
+		$_POST['add-to-cart'] = '80';
+		$_GET[ RYTKOSET_GIFT_MEMBERSHIP_CART_FIELD ] = '80';
+		$this->assertFalse( rytkoset_theme_can_preview_gift_purchase( $product ) );
+		$this->assertFalse( apply_filters( 'woocommerce_add_to_cart_validation', true, 80 ) );
+
+		$GLOBALS['rytkoset_test_caps']['manage_woocommerce'] = true;
+		$_GET[ RYTKOSET_GIFT_MEMBERSHIP_CART_FIELD ] = '81';
+		$this->assertFalse( apply_filters( 'woocommerce_add_to_cart_validation', true, 80 ) );
+
+		unset( $_POST['add-to-cart'] );
+		$_GET['add-to-cart'] = '80';
+		$_GET[ RYTKOSET_GIFT_MEMBERSHIP_CART_FIELD ] = '80';
+		$this->assertFalse( apply_filters( 'woocommerce_add_to_cart_validation', true, 80 ) );
+	}
+
+	public function test_restored_gift_is_removed_if_staff_permission_is_lost(): void {
+		$product = $this->ordinary_membership_product();
+		rytkoset_test_register_user( 12, 'staff@example.test', 'Staff' );
+		$GLOBALS['rytkoset_test_current_user'] = 12;
+		$GLOBALS['rytkoset_test_caps']['manage_woocommerce'] = true;
+		$cart = new Rytkoset_Test_Cart();
+		$cart->items = array(
+			'own'  => array( 'data' => $product ),
+			'gift' => array( 'data' => $product, RYTKOSET_GIFT_MEMBERSHIP_CART_FIELD => 'yes' ),
+		);
+		do_action( 'woocommerce_cart_loaded_from_session', $cart );
+		$this->assertSame( array( 'own', 'gift' ), array_keys( $cart->items ) );
+
+		unset( $GLOBALS['rytkoset_test_caps']['manage_woocommerce'] );
+		do_action( 'woocommerce_cart_loaded_from_session', $cart );
+		$this->assertSame( array( 'own' ), array_keys( $cart->items ) );
+	}
+
+	public function test_direct_cart_add_checks_gift_preview_permission(): void {
+		$this->ordinary_membership_product();
+		rytkoset_test_register_user( 12, 'buyer@example.test', 'Buyer' );
+		$GLOBALS['rytkoset_test_current_user'] = 12;
+		$_POST['add-to-cart'] = '80';
+		$_GET[ RYTKOSET_GIFT_MEMBERSHIP_CART_FIELD ] = '80';
+
+		$this->expectException( Exception::class );
+		$this->expectExceptionMessage( rytkoset_theme_gift_membership_purchase_notice() );
+		apply_filters( 'woocommerce_add_cart_item_data', array(), 80 );
+	}
+
+	public function test_member_coupon_rejects_gift_cart_but_allows_regular_cart(): void {
+		$product = $this->ordinary_membership_product();
+		rytkoset_test_register_user( 12, 'staff@example.test', 'Staff' );
+		$GLOBALS['rytkoset_test_current_user'] = 12;
+		update_user_meta( 12, rytkoset_theme_get_user_membership_type_meta_key(), 'lifetime' );
+		$cart = new Rytkoset_Test_Cart();
+		$cart->items = array( array( 'data' => $product ) );
+		$coupon = new WC_Coupon( array( rytkoset_theme_get_member_coupon_meta_key() => 'yes' ) );
+		$discounts = new WC_Discounts( $cart );
+
+		$this->assertTrue( apply_filters( 'woocommerce_coupon_is_valid', true, $coupon, $discounts ) );
+		$cart->items[] = array( 'data' => $product, RYTKOSET_GIFT_MEMBERSHIP_CART_FIELD => 'yes' );
+		$this->expectException( Exception::class );
+		$this->expectExceptionMessage( 'Jäsenalennusta ei voi käyttää lahjajäsenyyden sisältävään ostoskoriin.' );
+		apply_filters( 'woocommerce_coupon_is_valid', true, $coupon, $discounts );
+	}
+
+	private function ordinary_membership_product(): WC_Product {
+		return rytkoset_test_register_product(
+			80,
+			'publish',
+			'Jäsenmaksu',
+			array(
+				rytkoset_theme_get_membership_product_meta_key()     => 'yes',
+				rytkoset_theme_get_membership_type_meta_key()        => 'annual_family',
+				rytkoset_theme_get_membership_period_meta_key()      => '2026-2029',
+				rytkoset_theme_get_membership_expiry_date_meta_key() => '2029-08-31',
+			)
+		);
+	}
 
 	public function test_existing_membership_product_cannot_be_converted_by_product_save(): void {
 		$product = new WC_Product( array( rytkoset_theme_get_membership_product_meta_key() => 'yes' ), 80, 'publish' );

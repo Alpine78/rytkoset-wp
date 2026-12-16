@@ -299,7 +299,7 @@ function rytkoset_theme_render_membership_product_fields() {
 	}
 
 	if ( rytkoset_theme_is_gift_membership_product( $product ) ) {
-		rytkoset_theme_render_gift_membership_product_fields( $product );
+		echo '<div class="options_group"><p>' . esc_html__( 'Vanha lahjatuotteen luonnos. Lahjaosto valitaan tavallisen jäsenmaksutuotteen sivulta.', 'rytkoset-theme' ) . '</p></div>';
 		return;
 	}
 

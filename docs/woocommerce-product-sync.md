@@ -27,9 +27,10 @@ ZIP-paketti sisältää:
 
 Tuotteilta joilta puuttuu SKU **ei viedä** — SKU on pakollinen tunniste. Variaatiotuotteilla myös jokaisella variaatiolla pitää olla oma SKU. Jos yksikin valitun variaatiotuotteen variaatio on ilman SKU:ta, vienti estetään selkeällä virheilmoituksella.
 
-Lahjajäsenyyden tuoteluonnokset valmistellaan erikseen kussakin ympäristössä.
-Vienti ohittaa lahjaluonnokset ja tuonti hylkää päivityksen, jos SKU kuuluu
-kohdeympäristössä lahjaluonnokselle. [Lahjatuotteen luominen](woocommerce-membership-products.md#lahjajäsenyyden-tuoteluonnos-783).
+Tavallinen jäsenmaksutuote siirtyy samalla tavalla kummallekin ostotavalle.
+Vienti ohittaa mahdolliset aiemman toteutuksen lahjatuoteluonnokset, ja
+tuonti hylkää päivityksen, jos SKU kuuluu kohteessa tällaiselle luonnokselle.
+[Jäsenmaksutuotteen ostotapa](woocommerce-membership-products.md#jäsenmaksutuotteen-ostotapa-783).
 
 ### 2. Tuonti (kohdeympäristö, esim. dev)
 
