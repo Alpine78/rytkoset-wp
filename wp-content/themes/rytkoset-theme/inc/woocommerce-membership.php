@@ -101,8 +101,7 @@ function rytkoset_theme_is_membership_product( $product ) {
 		return false;
 	}
 
-	return 'yes' === $product->get_meta( rytkoset_theme_get_membership_product_meta_key(), true )
-		&& ! rytkoset_theme_is_gift_membership_product( $product );
+	return 'yes' === $product->get_meta( rytkoset_theme_get_membership_product_meta_key(), true );
 }
 
 /**
@@ -182,10 +181,6 @@ function rytkoset_theme_get_membership_product_validation_errors( $product ) {
  * @return string Empty when the product is valid or is not a membership product.
  */
 function rytkoset_theme_get_membership_product_purchase_block_message( $product ) {
-	if ( rytkoset_theme_is_gift_membership_product( $product ) ) {
-		return rytkoset_theme_gift_membership_purchase_notice();
-	}
-
 	$errors = rytkoset_theme_get_membership_product_validation_errors( $product );
 
 	if ( empty( $errors ) ) {
@@ -253,8 +248,7 @@ function rytkoset_theme_membership_product_requires_member_names( $product ) {
 		return false;
 	}
 
-	return 'yes' === $product->get_meta( rytkoset_theme_get_member_names_required_meta_key(), true )
-		&& ! rytkoset_theme_is_gift_membership_product( $product );
+	return 'yes' === $product->get_meta( rytkoset_theme_get_member_names_required_meta_key(), true );
 }
 
 /**
@@ -295,11 +289,6 @@ function rytkoset_theme_render_membership_product_fields() {
 	$product = function_exists( 'wc_get_product' ) ? wc_get_product( $post->ID ) : null;
 
 	if ( ! $product instanceof WC_Product ) {
-		return;
-	}
-
-	if ( rytkoset_theme_is_gift_membership_product( $product ) ) {
-		echo '<div class="options_group"><p>' . esc_html__( 'Vanha lahjatuotteen luonnos. Lahjaosto valitaan tavallisen jäsenmaksutuotteen sivulta.', 'rytkoset-theme' ) . '</p></div>';
 		return;
 	}
 
@@ -367,7 +356,7 @@ add_action( 'woocommerce_product_options_general_product_data', 'rytkoset_theme_
  * @return void
  */
 function rytkoset_theme_save_membership_product_fields( $product ) {
-	if ( ! $product instanceof WC_Product || rytkoset_theme_is_gift_membership_product( $product ) ) {
+	if ( ! $product instanceof WC_Product ) {
 		return;
 	}
 
@@ -531,10 +520,6 @@ function rytkoset_theme_get_membership_order_items( $order ) {
 	$membership_items = array();
 
 	foreach ( $order->get_items() as $item ) {
-		if ( rytkoset_theme_is_gift_membership_order_item( $item ) ) {
-			continue;
-		}
-
 		$product = $item->get_product();
 
 		if ( ! rytkoset_theme_is_membership_product( $product ) ) {
@@ -2337,7 +2322,7 @@ function rytkoset_theme_apply_order_family_entitlement( $user_id, $membership ) 
  * @return true|false|WP_Error True when handled, false when not applicable or awaiting a primary account.
  */
 function rytkoset_theme_process_family_members_from_order( $order ) {
-	if ( ! $order instanceof WC_Order || rytkoset_theme_order_has_gift_membership( $order ) || ! rytkoset_theme_order_has_family_membership( $order ) ) {
+	if ( ! $order instanceof WC_Order || ! rytkoset_theme_order_has_family_membership( $order ) ) {
 		return false;
 	}
 
@@ -2551,7 +2536,7 @@ function rytkoset_theme_get_family_membership_orders_for_email( $email ) {
 function rytkoset_theme_link_family_member_account_from_order( $order, $user_id ) {
 	$user = get_userdata( absint( $user_id ) );
 
-	if ( ! $order instanceof WC_Order || ! $user instanceof WP_User || rytkoset_theme_order_has_gift_membership( $order ) ) {
+	if ( ! $order instanceof WC_Order || ! $user instanceof WP_User ) {
 		return false;
 	}
 
@@ -2687,7 +2672,7 @@ function rytkoset_theme_mark_membership_order_awaiting_account( $order ) {
  * @return void
  */
 function rytkoset_theme_apply_membership_from_order( $order ) {
-	if ( ! $order instanceof WC_Order || rytkoset_theme_order_has_gift_membership( $order ) ) {
+	if ( ! $order instanceof WC_Order ) {
 		return;
 	}
 
@@ -2913,11 +2898,6 @@ function rytkoset_theme_maybe_apply_membership_from_order( $order_id, $order ) {
 	}
 
 	if ( ! $order instanceof WC_Order ) {
-		return;
-	}
-
-	if ( rytkoset_theme_order_has_gift_membership( $order ) ) {
-		rytkoset_theme_note_blocked_gift_membership_order( $order );
 		return;
 	}
 

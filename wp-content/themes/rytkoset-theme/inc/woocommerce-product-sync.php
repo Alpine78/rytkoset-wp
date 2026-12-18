@@ -381,7 +381,7 @@ function rytkoset_theme_product_sync_render_export_tab() {
 					<?php foreach ( $products as $product ) : ?>
 						<?php
 						$sku = (string) $product->get_sku();
-						if ( '' === $sku || rytkoset_theme_is_gift_membership_product( $product ) ) {
+						if ( '' === $sku ) {
 							continue;
 						}
 						?>
@@ -605,7 +605,7 @@ function rytkoset_theme_product_sync_resolve_download_path( $file_url ) {
  */
 function rytkoset_theme_product_sync_serialize_product( $product ) {
 	$sku = (string) $product->get_sku();
-	if ( '' === $sku || rytkoset_theme_is_gift_membership_product( $product ) ) {
+	if ( '' === $sku ) {
 		return null;
 	}
 
@@ -1786,10 +1786,6 @@ function rytkoset_theme_product_sync_import_product( $incoming, $session_dir ) {
 
 	if ( ! ( $product instanceof WC_Product ) ) {
 		return new WP_Error( 'rytkoset_psync_invalid_product', __( 'Tuoteobjektin luonti epäonnistui.', 'rytkoset-theme' ) );
-	}
-
-	if ( rytkoset_theme_is_gift_membership_product( $product ) ) {
-		return new WP_Error( 'rytkoset_psync_gift_membership_product', __( 'Lahjatuotteen luonnosta ei voi päivittää tuotteiden synkronoinnilla.', 'rytkoset-theme' ) );
 	}
 
 	$product->set_sku( $sku );
