@@ -51,7 +51,7 @@ Tämä dokumentti kuvaa jäsenmaksutuotteiden nykytilan WooCommercessa.
 - Lippu on käytössä sekä toimintakauden jäsenmaksuilla että ainaisjäsenmaksulla.
 - Teema näyttää rakenteiset kentät silloin, kun korissa on nimet vaativa jäsenmaksutuote; kenttien käyttöä selittää niiden yläpuolelle injektoitu **Jäsentiedot**-osio-otsikko (ks. alla), ei erillinen ylätiedote — aiempi erillinen kassaohje-banneri poistettiin #520:n viimeistelyssä päällekkäisenä, kun otsikko lisättiin suoraan kenttien yhteyteen.
 - WooCommercen samaa virheilmoitusta ei lisätä sessioon kahdesti. Kun yksittäin myytävä jäsenmaksutuote on jo ostoskorissa, uudesta lisäysyrityksestä näytetään vain yksi selkeä virheilmoitus.
-- Jäsenmaksutuotteen ostaminen vaatii kirjautuneen WordPress-käyttäjän (#661).
+- Jäsenmaksutuote ostetaan kirjautuneen ostajan omalle WordPress-tilille (#661).
   Vieras ei voi lisätä tuotetta ostoskoriin, ja vanhasta istunnosta palautunut
   jäsenmaksukori estetään uudelleen ostoskori-/kassavalidoinnissa. Ilmoitus
   ohjaa **Oma tili** -sivulle kirjautumaan tai luomaan tilin.
@@ -77,19 +77,6 @@ perheenjäsenten tilikytkennöistä. Saajan tunniste tallennetaan tilausta
 koskevia ylläpidon hyvitys- ja peruutusmuistutuksia varten.
 Jos jäsenyystietojen tallennus epäonnistuu, tilaus jää uudelleen
 käsiteltäväksi ja ylläpidon tilausmuistiinpano ohjaa tarkistamaan saajan tiedot.
-
-### Jäsenmaksutuotteen ostotapa (#783)
-
-Henkilö-, perhe- ja ainaisjäsenmaksulla käytetään kullekin yhtä tuotetta.
-Tuotesivulta valitaan **Osta itselle** tai **Osta lahjaksi**. Hinta,
-jäsenkausi ja voimassaolopäivä määritetään WooCommercen tuoteasetuksissa.
-
-Lahjavalinta näkyy toistaiseksi kaupan ylläpidolle esikatseluna. Lahjarivi
-näkyy ostoskorissa tekstillä **Ostotapa: Lahjaksi**. Ostoskorin voi maksaa,
-kun esikatselurivi on poistettu. Jäsenkuponkia ei voi käyttää lahjarivin
-sisältävään ostoskoriin. Lahjavalinta säilyy tilausrivillä myös tuotteen
-asetusten muuttuessa. Lahjakassan vastaanottajakentät ja toimitusajastus
-lisätään seuraavassa vaiheessa.
 
 ### Rakenteiset jäsenkentät kassalla
 
