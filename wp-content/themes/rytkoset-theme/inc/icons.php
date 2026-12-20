@@ -48,7 +48,7 @@ if ( ! function_exists( 'rytkoset_theme_inline_icon' ) ) {
 			return '';
 		}
 
-		$svg = file_get_contents( $real_path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+		$svg = file_get_contents( $real_path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Reads a local theme SVG after checking the icon name and resolved path.
 
 		if ( false === $svg ) {
 			$cache[ $cache_key ] = '';

@@ -66,7 +66,7 @@
 				<li class="site-header__social-item">
 					<a class="site-header__social-link site-header__social-link--<?php echo esc_attr( $rytkoset_social_link['icon'] ); ?>" href="<?php echo esc_url( $rytkoset_social_link['url'] ); ?>">
 					<span class="screen-reader-text"><?php echo esc_html( $rytkoset_social_link['label'] ); ?></span>
-					<?php echo rytkoset_theme_inline_icon( $rytkoset_social_link['icon_file'], 'social' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+					<?php echo rytkoset_theme_inline_icon( $rytkoset_social_link['icon_file'], 'social' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- The icon helper returns a bundled social SVG. ?>
 					</a>
 				</li>
 				<?php endforeach; ?>
@@ -320,7 +320,7 @@
 				?>
 				<li>
 				<a class="mm-social__link" href="<?php echo esc_url( $rytkoset_social_link['url'] ); ?>" aria-label="<?php echo esc_attr( $rytkoset_social_link['label'] ); ?>">
-					<?php echo rytkoset_theme_inline_icon( $rytkoset_social_link['icon_file'], 'social' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+					<?php echo rytkoset_theme_inline_icon( $rytkoset_social_link['icon_file'], 'social' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- The icon helper returns a bundled social SVG. ?>
 				</a>
 				</li>
 			<?php endforeach; ?>

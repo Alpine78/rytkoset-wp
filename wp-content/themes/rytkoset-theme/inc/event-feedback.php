@@ -2128,7 +2128,7 @@ function rytkoset_theme_get_due_event_feedback_auto_queue_ids( $reference_timest
 			'no_found_rows'          => true,
 			'update_post_meta_cache' => false,
 			'update_post_term_cache' => false,
-			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- The scheduled scan selects automatic events without a queued timestamp.
 			'meta_query'             => array(
 				'relation' => 'AND',
 				array(
@@ -2282,7 +2282,7 @@ function rytkoset_theme_get_event_feedback_responses( $event_id ) {
 			'no_found_rows'          => true,
 			'update_post_meta_cache' => false,
 			'update_post_term_cache' => false,
-			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Responses are linked to an event by post meta.
 			'meta_query'             => array(
 				array(
 					'key'   => $meta_keys['event_id'],

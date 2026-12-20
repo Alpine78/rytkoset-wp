@@ -71,7 +71,7 @@ if ( is_front_page() ) {
 		<li class="site-footer__social-item">
 		<a class="site-footer__social-link" href="<?php echo esc_url( $rytkoset_social_link['url'] ); ?>">
 			<span class="screen-reader-text"><?php echo esc_html( $rytkoset_social_link['label'] ); ?></span>
-			<?php echo rytkoset_theme_inline_icon( $rytkoset_social_link['icon_file'], 'social' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+			<?php echo rytkoset_theme_inline_icon( $rytkoset_social_link['icon_file'], 'social' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- The icon helper returns a bundled social SVG. ?>
 		</a>
 		</li>
 		<?php endforeach; ?>

@@ -396,7 +396,7 @@ if ( ! function_exists( 'rytkoset_theme_log_newsletter_error' ) ) {
 				(string) $message
 			);
 
-			error_log( // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+			error_log( // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Debug-only integration logging with email addresses redacted.
 				sprintf(
 					'[rytkoset-newsletter] source=%s message=%s',
 					sanitize_key( $source ),

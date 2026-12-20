@@ -22,7 +22,7 @@ while ( bbp_replies() ) :
 	<article id="post-<?php echo esc_attr( $rytkoset_reply_id ); ?>" class="forum-post">
 
 		<div class="forum-post__side">
-			<?php echo function_exists( 'rytkoset_theme_forum_avatar' ) ? rytkoset_theme_forum_avatar( $rytkoset_author_name, 'xl' ) : ''; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+			<?php echo function_exists( 'rytkoset_theme_forum_avatar' ) ? rytkoset_theme_forum_avatar( $rytkoset_author_name, 'xl' ) : ''; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- The avatar helper escapes initials and uses fixed markup. ?>
 			<div class="forum-post__author-name"><?php echo esc_html( $rytkoset_author_name ); ?></div>
 			<div class="forum-post__author-role">
 				<?php echo $rytkoset_is_admin ? esc_html__( 'Ylläpitäjä', 'rytkoset-theme' ) : esc_html__( 'Osallistuja', 'rytkoset-theme' ); ?>

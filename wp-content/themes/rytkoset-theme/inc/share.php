@@ -236,14 +236,14 @@ function rytkoset_theme_share_buttons( $args = array() ) {
 		<?php // Mobiili: hero-kortti (kutsuu laitteen natiivijakovalikon). ?>
 		<button type="button" class="share__hero" data-share-native>
 			<span class="share__hero-ic" aria-hidden="true">
-				<?php echo rytkoset_theme_get_share_icon( 'native' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+				<?php echo rytkoset_theme_get_share_icon( 'native' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- The share icon helper selects a bundled SVG from a fixed map. ?>
 			</span>
 			<span class="share__hero-t">
 				<strong><?php esc_html_e( 'Jaa laitteella', 'rytkoset-theme' ); ?></strong>
 				<span><?php esc_html_e( 'Käytä laitteen omaa jakovalikkoa', 'rytkoset-theme' ); ?></span>
 			</span>
 			<span class="share__hero-arrow" aria-hidden="true">
-				<?php echo rytkoset_theme_get_share_icon( 'arrow' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+				<?php echo rytkoset_theme_get_share_icon( 'arrow' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- The share icon helper selects a bundled SVG from a fixed map. ?>
 			</span>
 		</button>
 
@@ -254,7 +254,7 @@ function rytkoset_theme_share_buttons( $args = array() ) {
 		<?php // Työpöytä: rivilayout. Sisältää myös molemmille yhteisen kanavalistan. ?>
 		<div class="share__row">
 			<button type="button" class="share__cta" data-share-native>
-				<?php echo rytkoset_theme_get_share_icon( 'native' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+				<?php echo rytkoset_theme_get_share_icon( 'native' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- The share icon helper selects a bundled SVG from a fixed map. ?>
 				<?php esc_html_e( 'Jaa laitteella', 'rytkoset-theme' ); ?>
 			</button>
 			<span class="share__sep" aria-hidden="true"></span>
@@ -278,7 +278,7 @@ function rytkoset_theme_share_buttons( $args = array() ) {
 								target="_blank" rel="noopener noreferrer"<?php endif; ?>
 							aria-label="<?php echo esc_attr( $meta['label'] ); ?>"
 						>
-							<?php echo rytkoset_theme_get_share_icon( $meta['ch'] ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+							<?php echo rytkoset_theme_get_share_icon( $meta['ch'] ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- The share icon helper selects a bundled SVG from a fixed map. ?>
 						</a>
 					</li>
 				<?php endforeach; ?>
@@ -290,7 +290,7 @@ function rytkoset_theme_share_buttons( $args = array() ) {
 						data-share-copy
 						aria-label="<?php esc_attr_e( 'Kopioi linkki', 'rytkoset-theme' ); ?>"
 					>
-						<?php echo rytkoset_theme_get_share_icon( 'copy' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+						<?php echo rytkoset_theme_get_share_icon( 'copy' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- The share icon helper selects a bundled SVG from a fixed map. ?>
 					</button>
 				</li>
 			</ul>
@@ -301,7 +301,7 @@ function rytkoset_theme_share_buttons( $args = array() ) {
 				data-share-copy
 				aria-label="<?php esc_attr_e( 'Kopioi linkki', 'rytkoset-theme' ); ?>"
 			>
-				<?php echo rytkoset_theme_get_share_icon( 'copy' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+				<?php echo rytkoset_theme_get_share_icon( 'copy' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- The share icon helper selects a bundled SVG from a fixed map. ?>
 				<span class="share__url-text"><?php echo esc_html( $url_label ); ?></span>
 			</button>
 		</div>

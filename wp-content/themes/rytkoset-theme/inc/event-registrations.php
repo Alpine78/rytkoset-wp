@@ -1133,7 +1133,7 @@ function rytkoset_theme_event_has_active_registration_for_email( $event_id, $ema
 		'no_found_rows'          => true,
 		'update_post_meta_cache' => false,
 		'update_post_term_cache' => false,
-		// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+		// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- The duplicate check requests one active registration ID for this event and email.
 		'meta_query'             => array(
 			'relation' => 'AND',
 			array(
@@ -1964,7 +1964,7 @@ function rytkoset_theme_render_free_event_registration_form( $event_id ) {
 					<?php esc_html_e( 'Osallistujan nimi', 'rytkoset-theme' ); ?>
 					<span aria-hidden="true">*</span>
 				</label>
-				<input id="<?php echo esc_attr( $form_id . '-name' ); ?>" name="registration_name" type="text" autocomplete="name" maxlength="<?php echo esc_attr( (string) $max_lengths['name'] ); ?>" required aria-required="true"<?php echo $name_invalid; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?> />
+				<input id="<?php echo esc_attr( $form_id . '-name' ); ?>" name="registration_name" type="text" autocomplete="name" maxlength="<?php echo esc_attr( (string) $max_lengths['name'] ); ?>" required aria-required="true"<?php echo $name_invalid; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Fixed ARIA markup with an escaped notice ID. ?> />
 			</div>
 
 			<div class="event-registration__field">
@@ -1972,7 +1972,7 @@ function rytkoset_theme_render_free_event_registration_form( $event_id ) {
 					<?php esc_html_e( 'Sähköposti', 'rytkoset-theme' ); ?>
 					<span aria-hidden="true">*</span>
 				</label>
-				<input id="<?php echo esc_attr( $form_id . '-email' ); ?>" name="registration_email" type="email" autocomplete="email" required aria-required="true"<?php echo $email_invalid; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?> />
+				<input id="<?php echo esc_attr( $form_id . '-email' ); ?>" name="registration_email" type="email" autocomplete="email" required aria-required="true"<?php echo $email_invalid; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Fixed ARIA markup with an escaped notice ID. ?> />
 			</div>
 
 			<?php if ( $has_choice && ! empty( $choice_options ) ) : ?>
@@ -1981,7 +1981,7 @@ function rytkoset_theme_render_free_event_registration_form( $event_id ) {
 						<?php echo esc_html( $choice_label ); ?>
 						<span aria-hidden="true">*</span>
 					</label>
-					<select id="<?php echo esc_attr( $form_id . '-choice' ); ?>" name="registration_choice" required aria-required="true"<?php echo $choice_invalid; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>>
+					<select id="<?php echo esc_attr( $form_id . '-choice' ); ?>" name="registration_choice" required aria-required="true"<?php echo $choice_invalid; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Fixed ARIA markup with an escaped notice ID. ?>>
 						<option value=""><?php esc_html_e( 'Valitse…', 'rytkoset-theme' ); ?></option>
 						<?php foreach ( $choice_options as $choice_option ) : ?>
 							<option value="<?php echo esc_attr( $choice_option ); ?>"><?php echo esc_html( $choice_option ); ?></option>
@@ -2027,7 +2027,7 @@ function rytkoset_theme_render_free_event_registration_form( $event_id ) {
 					<label for="<?php echo esc_attr( $form_id . '-diet' ); ?>">
 						<?php esc_html_e( 'Ruokarajoitteet tai allergiat', 'rytkoset-theme' ); ?>
 					</label>
-					<textarea id="<?php echo esc_attr( $form_id . '-diet' ); ?>" name="registration_diet" rows="3" maxlength="<?php echo esc_attr( (string) $max_lengths['diet'] ); ?>"<?php echo $diet_invalid; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>></textarea>
+					<textarea id="<?php echo esc_attr( $form_id . '-diet' ); ?>" name="registration_diet" rows="3" maxlength="<?php echo esc_attr( (string) $max_lengths['diet'] ); ?>"<?php echo $diet_invalid; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Fixed ARIA markup with an escaped notice ID. ?>></textarea>
 				</div>
 			<?php endif; ?>
 
@@ -2035,7 +2035,7 @@ function rytkoset_theme_render_free_event_registration_form( $event_id ) {
 				<label for="<?php echo esc_attr( $form_id . '-notes' ); ?>">
 					<?php esc_html_e( 'Lisätieto', 'rytkoset-theme' ); ?>
 				</label>
-				<textarea id="<?php echo esc_attr( $form_id . '-notes' ); ?>" name="registration_notes" rows="4" maxlength="<?php echo esc_attr( (string) $max_lengths['notes'] ); ?>"<?php echo $notes_invalid; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>></textarea>
+				<textarea id="<?php echo esc_attr( $form_id . '-notes' ); ?>" name="registration_notes" rows="4" maxlength="<?php echo esc_attr( (string) $max_lengths['notes'] ); ?>"<?php echo $notes_invalid; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Fixed ARIA markup with an escaped notice ID. ?>></textarea>
 			</div>
 
 			<div class="event-registration__gdpr">
@@ -2056,7 +2056,7 @@ function rytkoset_theme_render_free_event_registration_form( $event_id ) {
 					?>
 				</p>
 				<label class="event-registration__gdpr-label" for="<?php echo esc_attr( $form_id . '-gdpr' ); ?>">
-					<input id="<?php echo esc_attr( $form_id . '-gdpr' ); ?>" type="checkbox" name="registration_gdpr_consent" value="1" required aria-required="true"<?php echo $gdpr_invalid; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?> />
+					<input id="<?php echo esc_attr( $form_id . '-gdpr' ); ?>" type="checkbox" name="registration_gdpr_consent" value="1" required aria-required="true"<?php echo $gdpr_invalid; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Fixed ARIA markup with an escaped notice ID. ?> />
 					<?php esc_html_e( 'Hyväksyn henkilötietojeni käsittelyn tapahtumaan ilmoittautumista varten.', 'rytkoset-theme' ); ?>
 					<span aria-hidden="true">*</span>
 				</label>
