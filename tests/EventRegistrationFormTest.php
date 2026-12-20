@@ -634,12 +634,15 @@ final class EventRegistrationFormTest extends Rytkoset_Theme_Test_Case {
 
 	public function test_quota_fails_closed_while_its_lock_is_held(): void {
 		$this->assertTrue( rytkoset_theme_acquire_event_messaging_lock( 'quota_evt_reg_77', 10 ) );
+		add_filter( 'rytkoset_theme_rate_limit_lock_retries', '__return_zero' );
 
-		$started = microtime( true );
-		$this->assertFalse( rytkoset_theme_reserve_rolling_quota( 'evt_reg_77', 5, HOUR_IN_SECONDS ) );
-		$this->assertLessThan( 5, microtime( true ) - $started );
+		try {
+			$this->assertFalse( rytkoset_theme_reserve_rolling_quota( 'evt_reg_77', 5, HOUR_IN_SECONDS ) );
+		} finally {
+			remove_filter( 'rytkoset_theme_rate_limit_lock_retries', '__return_zero' );
+			rytkoset_theme_release_event_messaging_lock( 'quota_evt_reg_77' );
+		}
 
-		rytkoset_theme_release_event_messaging_lock( 'quota_evt_reg_77' );
 		$this->assertTrue( rytkoset_theme_reserve_rolling_quota( 'evt_reg_77', 5, HOUR_IN_SECONDS ) );
 	}
 

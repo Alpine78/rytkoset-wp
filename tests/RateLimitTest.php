@@ -141,17 +141,33 @@ final class RateLimitTest extends Rytkoset_Theme_Test_Case {
 		$this->assertTrue( rytkoset_theme_is_ip_rate_limited( 'test_rl', '203.0.113.1', 3, 600 ) );
 	}
 
-	public function test_busy_lock_refuses_quickly_and_the_lock_is_released_after_use(): void {
+	public function test_busy_lock_refuses_and_the_lock_is_released_after_use(): void {
 		$lock = 'quota_' . substr( $this->key( 'test_rl', '203.0.113.1' ), strlen( 'rytkoset_quota_' ) );
 
+		$seen_retries   = null;
+		$seen_delay     = null;
+		$check_retries  = static function ( $retries ) use ( &$seen_retries ) {
+			$seen_retries = $retries;
+			return $retries;
+		};
+		$negative_delay = static function ( $delay ) use ( &$seen_delay ) {
+			$seen_delay = $delay;
+			return -1;
+		};
 		$this->assertTrue( rytkoset_theme_acquire_event_messaging_lock( $lock, 10 ) );
+		add_filter( 'rytkoset_theme_rate_limit_lock_retries', $check_retries );
+		add_filter( 'rytkoset_theme_rate_limit_lock_retry_delay_us', $negative_delay );
 
-		$started = microtime( true );
-		$this->assertTrue( rytkoset_theme_is_ip_rate_limited( 'test_rl', '203.0.113.1', 3, 600 ) );
-		$this->assertLessThan( 5, microtime( true ) - $started );
+		try {
+			$this->assertTrue( rytkoset_theme_is_ip_rate_limited( 'test_rl', '203.0.113.1', 3, 600 ) );
+		} finally {
+			remove_filter( 'rytkoset_theme_rate_limit_lock_retries', $check_retries );
+			remove_filter( 'rytkoset_theme_rate_limit_lock_retry_delay_us', $negative_delay );
+			rytkoset_theme_release_event_messaging_lock( $lock );
+		}
 
-		rytkoset_theme_release_event_messaging_lock( $lock );
-
+		$this->assertSame( 20, $seen_retries );
+		$this->assertSame( 100000, $seen_delay );
 		$this->assertFalse( rytkoset_theme_is_ip_rate_limited( 'test_rl', '203.0.113.1', 3, 600 ) );
 		$this->assertFalse( get_option( rytkoset_theme_get_event_messaging_lock_option_name( $lock ) ) );
 	}

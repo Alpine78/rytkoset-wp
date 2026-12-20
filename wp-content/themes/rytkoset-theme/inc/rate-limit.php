@@ -77,12 +77,15 @@ if ( ! function_exists( 'rytkoset_theme_normalize_rate_limit_ip' ) ) {
 
 if ( ! function_exists( 'rytkoset_theme_acquire_rate_limit_lock' ) ) {
 	/**
-	 * Takes a short quota lock, waiting up to about two seconds (#751, #737).
+	 * Takes a short quota lock, waiting up to about two seconds by default.
 	 *
 	 * Reuses the `INSERT IGNORE` option lock of the messaging queue (#747), which
 	 * functions.php always loads. Without it, or when the lock stays busy, this
 	 * returns false and the caller fails closed: during a burst it is safer to
 	 * refuse than to exceed a cap.
+	 * `rytkoset_theme_rate_limit_lock_retries` counts retries after the first
+	 * attempt. `rytkoset_theme_rate_limit_lock_retry_delay_us` sets the pause
+	 * between attempts in microseconds.
 	 *
 	 * @param string $lock Lock name, already sanitized.
 	 * @return bool True when this request holds the lock.
@@ -92,12 +95,15 @@ if ( ! function_exists( 'rytkoset_theme_acquire_rate_limit_lock' ) ) {
 			return false;
 		}
 
+		$retries        = max( 0, (int) apply_filters( 'rytkoset_theme_rate_limit_lock_retries', 20 ) );
+		$retry_delay_us = max( 0, (int) apply_filters( 'rytkoset_theme_rate_limit_lock_retry_delay_us', 100000 ) );
+
 		for ( $attempt = 0; ! rytkoset_theme_acquire_event_messaging_lock( $lock, 10 ); $attempt++ ) {
-			if ( $attempt >= 20 ) {
+			if ( $attempt >= $retries ) {
 				return false;
 			}
 
-			usleep( 100000 );
+			usleep( $retry_delay_us );
 		}
 
 		return true;
