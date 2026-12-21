@@ -50,7 +50,7 @@ while ( bbp_forums() ) :
 
 		<div class="cat-row__latest">
 			<?php if ( $rytkoset_last_name ) : ?>
-				<?php echo function_exists( 'rytkoset_theme_forum_avatar' ) ? rytkoset_theme_forum_avatar( $rytkoset_last_name ) : ''; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+				<?php echo function_exists( 'rytkoset_theme_forum_avatar' ) ? rytkoset_theme_forum_avatar( $rytkoset_last_name ) : ''; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- The avatar helper escapes initials and uses fixed markup. ?>
 				<div class="cat-row__latest-text">
 					<?php if ( $rytkoset_last_title ) : ?>
 						<div class="cat-row__latest-topic"><?php echo esc_html( $rytkoset_last_title ); ?></div>

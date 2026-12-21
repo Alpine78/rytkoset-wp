@@ -32,7 +32,7 @@ function rytkoset_theme_get_paid_event_orders_by_participant_email( $email, $pag
 			'orderby'    => 'ID',
 			'order'      => 'ASC',
 			'exclude'    => array_values( array_filter( array_map( 'absint', (array) $exclude_ids ) ) ),
-			'meta_query' => $meta_query, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+			'meta_query' => $meta_query, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- One meta clause matches the address across participant email keys.
 		)
 	);
 }

@@ -30,7 +30,7 @@ function rytkoset_theme_get_event_free_participants( $event_id, $status_filter =
 		'posts_per_page' => -1,
 		'orderby'        => 'date',
 		'order'          => 'DESC',
-		// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+		// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Registration posts store their event association in post meta.
 		'meta_query'     => array(
 			array(
 				'key'   => $meta_keys['event_id'],
@@ -454,7 +454,7 @@ function rytkoset_theme_get_event_participants_admin_events() {
 			'post_status'              => array( 'publish', 'future', 'draft', 'private' ),
 			'posts_per_page'           => -1,
 			'orderby'                  => 'meta_value',
-			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- The admin event selector sorts by the date stored in post meta.
 							'meta_key' => '_rytkoset_event_date',
 			'order'                    => 'DESC',
 		)

@@ -344,7 +344,7 @@ function rytkoset_theme_paid_event_collects_participant_emails( $product ) {
 			'post_status'    => array( 'publish', 'private' ),
 			'posts_per_page' => -1,
 			'fields'         => 'ids',
-			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Finds event IDs linked to the product to read their email collection settings.
 			'meta_query'     => array(
 				array(
 					'key'   => rytkoset_theme_get_event_product_meta_key(),
@@ -2397,7 +2397,7 @@ function rytkoset_theme_get_order_paid_event_ids( $order ) {
 			'post_status'        => array( 'publish', 'private' ),
 			'posts_per_page'     => -1,
 			'fields'             => 'ids',
-			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Finds linked event IDs for the products on this order.
 					'meta_query' => array(
 						array(
 							'key'     => rytkoset_theme_get_event_product_meta_key(),

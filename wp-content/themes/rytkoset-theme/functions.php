@@ -352,7 +352,7 @@ function rytkoset_theme_get_logo_markup( $args = array() ) {
 				);
 			}
 
-			echo $logo; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+			echo $logo; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- WordPress renders the logo HTML and the added class is escaped.
 		} else {
 			?>
 			<a class="<?php echo esc_attr( trim( $args['link_class'] ) ); ?>" href="<?php echo esc_url( $home_url ); ?>">
@@ -373,7 +373,7 @@ function rytkoset_theme_get_logo_markup( $args = array() ) {
  * @param array $args Asetukset: class (wrapper) ja link_class (fallback-linkille).
  */
 function rytkoset_theme_the_logo( $args = array() ) {
-	echo rytkoset_theme_get_logo_markup( $args ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+	echo rytkoset_theme_get_logo_markup( $args ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- The helper escapes theme attributes and fallback text and renders WordPress logo HTML.
 }
 
 /**

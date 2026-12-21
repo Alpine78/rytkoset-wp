@@ -67,7 +67,7 @@ function rytkoset_theme_count_event_free_registrations( $event_id ) {
 			'fields'                 => 'ids',
 			'no_found_rows'          => true,
 			'update_post_term_cache' => false,
-			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Filters IDs by the event ID stored in registration meta.
 			'meta_query'             => array(
 				array(
 					'key'   => $meta_keys['event_id'],

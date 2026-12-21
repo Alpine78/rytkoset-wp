@@ -186,7 +186,7 @@ function rytkoset_theme_get_pending_event_registration_ids() {
 			'no_found_rows'          => true,
 			'update_post_meta_cache' => false,
 			'update_post_term_cache' => false,
-			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Scheduled cleanup selects IDs without an anonymization timestamp.
 			'meta_query'             => array(
 				array(
 					'key'     => $meta_keys['anonymized_at'],

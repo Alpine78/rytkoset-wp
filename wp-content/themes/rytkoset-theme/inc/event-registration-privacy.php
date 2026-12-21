@@ -51,7 +51,7 @@ function rytkoset_theme_get_event_registration_ids_by_email( $email, $page = 1, 
 			'no_found_rows'          => true,
 			'update_post_meta_cache' => false,
 			'update_post_term_cache' => false,
-			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- The paginated privacy lookup must match both primary and additional emails.
 			'meta_query'             => array(
 				'relation' => 'OR',
 				array(
@@ -93,7 +93,7 @@ function rytkoset_theme_get_event_registration_ids_for_event_anonymization( $eve
 			'no_found_rows'          => true,
 			'update_post_meta_cache' => false,
 			'update_post_term_cache' => false,
-			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Selects only records for this event that still need anonymization.
 			'meta_query'             => array(
 				'relation' => 'AND',
 				array(
