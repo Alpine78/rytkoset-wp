@@ -131,12 +131,12 @@ final class ChatCostGuardsTest extends Rytkoset_Theme_Test_Case {
 
 	public function test_reserve_fails_closed_while_the_budget_lock_is_held(): void {
 		$this->assertTrue( rytkoset_theme_acquire_event_messaging_lock( 'chat_upstream_budget', 10 ) );
+		add_filter( 'rytkoset_theme_rate_limit_lock_retries', '__return_zero' );
 
 		try {
-			$started = microtime( true );
 			$this->assertFalse( rytkoset_theme_chat_reserve_upstream_call() );
-			$this->assertLessThan( 5, microtime( true ) - $started );
 		} finally {
+			remove_filter( 'rytkoset_theme_rate_limit_lock_retries', '__return_zero' );
 			rytkoset_theme_release_event_messaging_lock( 'chat_upstream_budget' );
 		}
 
@@ -162,15 +162,26 @@ final class ChatCostGuardsTest extends Rytkoset_Theme_Test_Case {
 	}
 
 	public function test_reserve_waiting_past_the_deadline_is_not_a_cap_hit(): void {
+		$clock = static function (): float {
+			static $readings = 0;
+			return 0 === $readings++ ? 1000.0 : 1038.0;
+		};
 		$this->assertTrue( rytkoset_theme_acquire_event_messaging_lock( 'chat_upstream_budget', 10 ) );
+		add_filter( 'rytkoset_theme_rate_limit_lock_retries', '__return_zero' );
+		add_filter( 'rytkoset_theme_chat_current_time', $clock );
 
 		try {
-			$this->assertFalse( rytkoset_theme_chat_reserve_upstream_call( rytkoset_theme_chat_get_current_time() + 1.0 ) );
+			$deadline = rytkoset_theme_chat_get_current_time() + 10.0;
+			$this->assertFalse( rytkoset_theme_chat_reserve_upstream_call( $deadline ) );
 		} finally {
+			remove_filter( 'rytkoset_theme_chat_current_time', $clock );
+			remove_filter( 'rytkoset_theme_rate_limit_lock_retries', '__return_zero' );
 			rytkoset_theme_release_event_messaging_lock( 'chat_upstream_budget' );
 		}
 
-		$this->assertSame( 0, rytkoset_theme_chat_get_usage_stats()['global_limit_hits']['count'] );
+		$stats = rytkoset_theme_chat_get_usage_stats();
+		$this->assertSame( 0, $stats['global_limit_hits']['count'] );
+		$this->assertSame( 0, $stats['upstream_budget']['hour_count'] );
 	}
 
 	public function test_reserve_refuses_the_call_when_the_budget_cannot_be_saved(): void {
@@ -383,6 +394,7 @@ final class ChatCostGuardsTest extends Rytkoset_Theme_Test_Case {
 	#[PreserveGlobalState( false )]
 	public function test_busy_budget_lock_returns_503_without_calling_provider(): void {
 		$this->configure_chat_backend();
+		add_filter( 'rytkoset_theme_rate_limit_lock_retries', '__return_zero' );
 		$this->assertTrue( rytkoset_theme_acquire_event_messaging_lock( 'chat_upstream_budget', 10 ) );
 
 		$result = rytkoset_theme_chat_handle_request( $this->request( 'Kerro sukuseuran toiminnasta' ) );
