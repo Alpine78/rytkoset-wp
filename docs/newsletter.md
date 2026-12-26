@@ -162,14 +162,14 @@ Tuotannon aiemmin dokumentoidut perusasetukset (tarkista nykyiset arvot ylläpid
 - AcyMailing Essential -lisenssi on kytketty vain tuotantoon.
 - Automaattiset tehtävät ja AcyMailingin oma web-cron ovat tuotannossa aktiivisia.
 - Kehitysympäristön automaattiset tehtävät pidetään deaktivoituina.
-- Aiempi jonoprosessi-asetus on yksi 18 viestin erä tunnissa. Pilotin #660 tavoite on pienempi: **yksi 8 viestin erä 30 minuutin välein**, enintään 16 uutiskirjeviestiä tunnissa. Tuotannon asetuksen muuttamista ei ole vielä todennettu.
+- Tuotannon jonoprosessi-asetus on yksi 18 viestin erä tunnissa (tilanne 24.12.2026). Ylläpitäjä päätti 26.12.2026 pitää sen. Asetus vastaa noin 18 viestin tuntirajaa, joten vältä muita massalähetyksiä samaan aikaan.
 - Viestien välinen odotus voi olla `0` sekuntia, koska tuntiraja tehdään eräkoon ja ajovälin avulla.
 - Lähetys on sallittu ympäri vuorokauden, ellei ylläpito erikseen rajaa lähetysaikaa.
 - Epäonnistuneita lähetyksiä yritetään enintään asetettu määrä; toistuvasti epäonnistuvia osoitteita ei pidä palauttaa aktiivisiksi ilman syyn selvitystä.
 - `Send a report`: vähintään `Only if an error occurs`.
 - `Save the report`: `Only if AcyMailing executes an action`.
 
-Esimerkiksi 180 vastaanottajan kampanja kestää noin 11–12 tuntia nopeudella 16 viestiä tunnissa. Kampanja kannattaa siksi lisätä jonoon riittävän aikaisin. AcyMailingin lisäksi myös muut sivuston sähköpostit käyttävät samaa palveluntarjoajan lähetyskapasiteettia, joten suurta uutiskirjelähetystä ei kannata ajoittaa samaan aikaan tapahtumien massaviestinnän kanssa. Testiviestit ja cron-raportitkin kuluttavat kapasiteettia; kaksi jäljelle jäävää viestiä tunnissa ei yksin takaa kaikkien sivuston viestien mahtumista rajaan.
+Esimerkiksi 180 vastaanottajan kampanja kestää noin 10 tuntia nopeudella 18 viestiä tunnissa. Kampanja kannattaa siksi lisätä jonoon riittävän aikaisin. AcyMailingin lisäksi myös muut sivuston sähköpostit käyttävät samaa palveluntarjoajan lähetyskapasiteettia, joten suurta uutiskirjelähetystä ei kannata ajoittaa samaan aikaan tapahtumien massaviestinnän kanssa. Testiviestit ja cron-raportitkin kuluttavat kapasiteettia.
 
 Tuotannossa cronin toiminta tunnistetaan kohdasta `AcyMailing > Asetukset > Jonoprosessi`:
 
@@ -182,10 +182,16 @@ Erillistä cPanel-cronia ei tarvita niin kauan kuin AcyMailingin oma web-cron to
 ## HTML-tuontipilotti #660
 
 Tavoite on kokeilla yhtä todellista uutiskirjettä paikallisesta HTML-lähteestä
-tuotannon AcyMailingiin ennen marraskuun 2026 lisenssiuusintaa. Ensimmäinen vaihe
-sisältää luonnospohjan ja tämän työnkulun. **Todellista kirjettä, tuotantotuontia,
-sähköpostiohjelmien toimivuutta tai lopullista lisenssipäätöstä ei ole vielä
-hyväksytty.** Havaintoloki: [newsletters/660-pilot/README.md](../newsletters/660-pilot/README.md).
+tuotannon AcyMailingiin. Alkuperäinen tavoiteaika oli ennen marraskuun 2026
+lisenssiuusintaa. Ensimmäinen vaihe
+sisältää luonnospohjan ja tämän työnkulun. Avoimet tarkistukset ja
+tulokset ovat havaintolokissa: [newsletters/660-pilot/README.md](../newsletters/660-pilot/README.md).
+
+Ensimmäinen todellinen kirje, joulutervehdys, lähetettiin 24.12.2026.
+Kopioi pohja jokaiselle kirjeelle omaan hakemistoon `newsletters/VVVV-KK-aihe/`,
+jotta `660-pilot/template.html` säilyy uudelleenkäytettävänä. Kirjekohtaiset hakemistot kuvineen ohitetaan gitissä:
+lähetetty kirje säilyy tuotannon AcyMailingissa. Vaihda alla olevien
+esikatselu- ja pakkauskomentojen `660-pilot` kirjeen oman hakemiston nimeksi.
 
 ### 1. Hyväksy sisältö ja muokkaa lähdettä
 
@@ -209,6 +215,11 @@ leveysattribuutti sekä inline-tyyli `display: block; width: 100%; max-width: 53
 height: auto; border: 0;`. Lisää tarvittaessa saman levyinen asettelutaulukko
 Outlookia varten. Olennaisen tiedon pitää löytyä myös tekstinä kuvien ollessa
 estettyinä. Ulkoiset kuvat tarvitsevat julkisen tuotannon HTTPS-osoitteen.
+Koko palstan levyinen kuva (600 px) sijoitetaan omalle taulukkorivilleen ilman
+sivumarginaaleja. Pienennä valokuva 1200 px leveäksi ja poista sen EXIF- ja sijaintitiedot.
+AcyMailing 11.2.0 kopioi ZIPin `images/`-kuvat palvelimelle ja muuttaa
+`src="images/..."`-polut täysiksi osoitteiksi, joten kuvia ei ladata erikseen
+mediakirjastoon.
 
 Pohjan dynaamiset linkit ovat:
 
@@ -238,6 +249,8 @@ Avaa `http://localhost:8660/template.html`. Sammuta esikatselupalvelin
 - Tarkista 320/375 px mobiilileveydet ja desktop: ei vaakavieritystä,
   tekstit rivittyvät, painikkeen ja linkkien fokus näkyy näppäimistöllä.
 - Tarkista vaalea ja tumma tila sekä sisältö ilman kuvia ja head-tyylejä.
+  Gmail voi muuntaa värit itse, joten tarkista tekstin, linkkien ja painikkeen
+  kontrasti myös testiviestistä tummassa tilassa.
 - Avaa kaikki tavalliset linkit ja varmista tuotannon kohdeosoitteet.
 - Dynaamiset linkit ovat paikallisessa HTML-esikatselussa tunnisteita.
   Selain ei yksin todenna niiden toimintaa eikä sähköpostiohjelmien ulkoasua.
@@ -288,13 +301,14 @@ tunnisteita, localhost/dev-osoitteita tai luonnosmerkintöjä.
 Pelkkä mallin testilähetys ei riitä listakohtaisen peruutuksen hyväksyntään.
 Käytä erillistä testilistaa ja testitilaajaa, lähetä sille kampanja ja varmista,
 että henkilökohtainen peruutus koskee kampanjan listaa sekä että selainversio
-avautuu. Älä testaa peruutusta oikean tilaajan tunnisteilla. Säilytä havaintolokissa
+avautuu. Peruutussivu näyttää vain listat, joilla `Näkyvä` on päällä: tarkista, että
+`Rytkoset.net GDPR` näkyy sivulla omalla kytkimellään. Älä testaa peruutusta oikean tilaajan tunnisteilla. Säilytä havaintolokissa
 vain tekninen tulos ja sähköpostiohjelmien nimet/versiot.
 
 ### 5. Todista jonon toiminta ja tee lisenssipäätös
 
-Pilotin tavoiteasetus: **Automatic only**, yksi erä ajossa, 8 viestiä erässä,
-lähetysväli vähintään 30 minuuttia. Tarkista kaikki kolme arvoa; useampi erä
+Käytössä oleva asetus: **Automatic only**, yksi erä ajossa, 18 viestiä erässä,
+lähetysväli yksi tunti. Tarkista kaikki kolme arvoa; useampi erä
 samassa ajossa kasvattaisi määrää. Essentialin automaattiset tehtävät ja cron
 tarvitaan, jotta selain voidaan sulkea. Tarkista nykyisen version kentät
 [jonoprosessin ohjeesta](https://docs.acymailing.com/setup/configuration/queue-process).

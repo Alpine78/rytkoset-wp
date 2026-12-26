@@ -6,6 +6,8 @@
   <title>LUONNOS – uutiskirjepilotti #660</title>
   <style>
     /* Essential layout and colors are inline; these rules enhance supported clients. */
+    /* Declared here because the import discards head meta tags. */
+    :root { color-scheme: light dark; supported-color-schemes: light dark; }
     table { border-collapse: collapse; }
     a:focus { outline: 3px solid #0f4c81; outline-offset: 3px; }
     /* A combined selector preserves canvas colors through AcyMailing's body rule cleanup. */
@@ -50,8 +52,8 @@
               <!-- Replace both the label and the destination with the approved primary link. -->
               <table role="presentation" cellpadding="0" cellspacing="0" border="0">
                 <tr>
-                  <td bgcolor="#fbbf24" style="background-color: #fbbf24;">
-                    <a href="https://rytkoset.net/" style="display: inline-block; border: 12px solid #fbbf24; background-color: #fbbf24; color: #08254a; font-size: 16px; line-height: 24px; font-weight: bold; text-decoration: underline;">[TÄYDENNÄ: päälinkki]</a>
+                  <td bgcolor="#fbbf24" style="background-color: #fbbf24; mso-padding-alt: 12px;">
+                    <a href="https://rytkoset.net/" style="display: inline-block; padding: 12px; background-color: #fbbf24; color: #08254a; font-size: 16px; line-height: 24px; font-weight: bold; text-decoration: underline;">[TÄYDENNÄ: päälinkki]</a>
                   </td>
                 </tr>
               </table>
