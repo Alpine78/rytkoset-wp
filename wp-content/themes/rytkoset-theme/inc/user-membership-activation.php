@@ -32,7 +32,7 @@ if ( ! function_exists( 'rytkoset_theme_get_pending_manual_memberships_option_na
 	 * Returns the option name storing pending manual memberships.
 	 *
 	 * The value is a map keyed by normalized email address:
-	 * email => { type, period, expires, created_at, invite_sent_at, added_by }.
+	 * email => { type, period, expires, created_at, updated_at, invite_sent_at, added_by }.
 	 *
 	 * @return string
 	 */
@@ -262,21 +262,20 @@ if ( ! function_exists( 'rytkoset_theme_membership_current_covers_manual_update'
 	}
 }
 
-if ( ! function_exists( 'rytkoset_theme_apply_manual_membership' ) ) {
+if ( ! function_exists( 'rytkoset_theme_store_manual_membership' ) ) {
 	/**
-	 * Applies admin-chosen membership details to an existing user.
+	 * Stores membership details on a user without sending any email.
 	 *
-	 * Sends the shared #390 confirmation email on a non-active → active
-	 * transition, exactly like the profile and order paths.
-	 *
-	 * @param int                   $user_id    User ID.
-	 * @param array<string, string> $membership Sanitized membership details.
+	 * @param int                   $user_id       User ID.
+	 * @param array<string, string> $membership    Sanitized membership details.
+	 * @param bool                  $became_active Set to true on a non-active → active transition.
 	 * @return string Result code: 'applied' or 'skipped_covered'.
 	 */
-	function rytkoset_theme_apply_manual_membership( $user_id, $membership ) {
-		$user_id    = absint( $user_id );
-		$current    = rytkoset_theme_get_user_membership( $user_id );
-		$was_active = rytkoset_theme_user_has_own_active_membership( $user_id );
+	function rytkoset_theme_store_manual_membership( $user_id, $membership, &$became_active ) {
+		$user_id       = absint( $user_id );
+		$became_active = false;
+		$current       = rytkoset_theme_get_user_membership( $user_id );
+		$was_active    = rytkoset_theme_user_has_own_active_membership( $user_id );
 
 		if ( rytkoset_theme_membership_current_covers_manual_update( $current, $was_active, $membership ) ) {
 			return 'skipped_covered';
@@ -292,11 +291,31 @@ if ( ! function_exists( 'rytkoset_theme_apply_manual_membership' ) ) {
 			update_user_meta( $user_id, rytkoset_theme_get_user_membership_expires_meta_key(), $membership['expires'] );
 		}
 
-		if ( ! $was_active && rytkoset_theme_user_has_own_active_membership( $user_id ) ) {
-			rytkoset_theme_send_membership_confirmation_email( $user_id );
-		}
+		$became_active = ! $was_active && rytkoset_theme_user_has_own_active_membership( $user_id );
 
 		return 'applied';
+	}
+}
+
+if ( ! function_exists( 'rytkoset_theme_apply_manual_membership' ) ) {
+	/**
+	 * Applies membership details to a user without ever shortening an existing membership.
+	 *
+	 * Sends the shared #390 confirmation email on a non-active → active
+	 * transition, exactly like the profile and order paths.
+	 *
+	 * @param int                   $user_id    User ID.
+	 * @param array<string, string> $membership Sanitized membership details.
+	 * @return string Result code: 'applied' or 'skipped_covered'.
+	 */
+	function rytkoset_theme_apply_manual_membership( $user_id, $membership ) {
+		$result = rytkoset_theme_store_manual_membership( $user_id, $membership, $became_active );
+
+		if ( $became_active ) {
+			rytkoset_theme_send_membership_confirmation_email( absint( $user_id ) );
+		}
+
+		return $result;
 	}
 }
 
@@ -305,7 +324,7 @@ if ( ! function_exists( 'rytkoset_theme_normalize_pending_manual_membership_entr
 	 * Normalizes one stored pending manual membership entry.
 	 *
 	 * @param mixed $entry Raw stored entry.
-	 * @return array{type:string,period:string,expires:string,created_at:string,invite_sent_at:string,added_by:int}|array<never>
+	 * @return array{type:string,period:string,expires:string,created_at:string,updated_at:string,invite_sent_at:string,added_by:int}|array<never>
 	 */
 	function rytkoset_theme_normalize_pending_manual_membership_entry( $entry ) {
 		if ( ! is_array( $entry ) ) {
@@ -323,6 +342,7 @@ if ( ! function_exists( 'rytkoset_theme_normalize_pending_manual_membership_entr
 			'period'         => rytkoset_theme_sanitize_user_membership_period( (string) ( $entry['period'] ?? '' ) ),
 			'expires'        => rytkoset_theme_sanitize_user_membership_expires( (string) ( $entry['expires'] ?? '' ) ),
 			'created_at'     => sanitize_text_field( (string) ( $entry['created_at'] ?? '' ) ),
+			'updated_at'     => sanitize_text_field( (string) ( $entry['updated_at'] ?? '' ) ),
 			'invite_sent_at' => sanitize_text_field( (string) ( $entry['invite_sent_at'] ?? '' ) ),
 			'added_by'       => absint( $entry['added_by'] ?? 0 ),
 		);
@@ -359,22 +379,98 @@ if ( ! function_exists( 'rytkoset_theme_get_pending_manual_memberships' ) ) {
 	}
 }
 
-if ( ! function_exists( 'rytkoset_theme_save_pending_manual_memberships' ) ) {
+if ( ! function_exists( 'rytkoset_theme_run_with_membership_activation_lock' ) ) {
 	/**
-	 * Persists the pending manual memberships map.
+	 * Runs a callback while holding the activation tool's database lock (#771).
 	 *
-	 * @param array<string, array<string, mixed>> $pending Pending map keyed by email.
-	 * @return void
+	 * Every change to the tool's two options happens inside this lock: a stale
+	 * read-modify-write could otherwise restore an address that a privacy request
+	 * or the retention run has just removed. Email is never sent inside it. The
+	 * lock is not re-entrant.
+	 *
+	 * @param callable $callback Work to run.
+	 * @return mixed The callback's return value, or false when the lock stayed busy.
 	 */
-	function rytkoset_theme_save_pending_manual_memberships( $pending ) {
-		$option_name = rytkoset_theme_get_pending_manual_memberships_option_name();
-
-		if ( empty( $pending ) ) {
-			delete_option( $option_name );
-			return;
+	function rytkoset_theme_run_with_membership_activation_lock( $callback ) {
+		if ( ! rytkoset_theme_acquire_rate_limit_lock( 'membership_activation' ) ) {
+			return false;
 		}
 
-		update_option( $option_name, $pending, false );
+		try {
+			return $callback();
+		} finally {
+			rytkoset_theme_release_event_messaging_lock( 'membership_activation' );
+		}
+	}
+}
+
+if ( ! function_exists( 'rytkoset_theme_change_membership_activation_option' ) ) {
+	/**
+	 * Reads, changes and saves one of the tool's array options. The caller holds the lock.
+	 *
+	 * @param string   $option_name Option name.
+	 * @param callable $mutator     Receives the stored array and returns the new one.
+	 * @return bool False when the lock was lost or the write failed.
+	 */
+	function rytkoset_theme_change_membership_activation_option( $option_name, $mutator ) {
+		// Read the stored value, not this request's cached copy.
+		wp_cache_delete( $option_name, 'options' );
+		wp_cache_delete( 'notoptions', 'options' );
+
+		$stored  = get_option( $option_name, array() );
+		$updated = $mutator( is_array( $stored ) ? $stored : array() );
+
+		if ( $updated === $stored ) {
+			return true;
+		}
+
+		// A lock that expired and moved to another request makes this copy stale.
+		if ( ! rytkoset_theme_renew_event_messaging_lock( 'membership_activation' ) ) {
+			return false;
+		}
+
+		return empty( $updated )
+			? delete_option( $option_name )
+			: update_option( $option_name, $updated, false );
+	}
+}
+
+if ( ! function_exists( 'rytkoset_theme_mutate_membership_activation_option' ) ) {
+	/**
+	 * Changes one of the tool's array options under the lock.
+	 *
+	 * @param string   $option_name Option name.
+	 * @param callable $mutator     Receives the stored array and returns the new one.
+	 * @return bool False when the lock stayed busy or the write failed.
+	 */
+	function rytkoset_theme_mutate_membership_activation_option( $option_name, $mutator ) {
+		return rytkoset_theme_run_with_membership_activation_lock(
+			static function () use ( $option_name, $mutator ) {
+				return rytkoset_theme_change_membership_activation_option( $option_name, $mutator );
+			}
+		);
+	}
+}
+
+if ( ! function_exists( 'rytkoset_theme_without_pending_manual_membership' ) ) {
+	/**
+	 * Returns the stored pending map without one address.
+	 *
+	 * Matches the stored keys directly, so an entry with malformed details is
+	 * removed as well.
+	 *
+	 * @param array  $pending Stored entries keyed by email.
+	 * @param string $email   Normalized email address.
+	 * @return array
+	 */
+	function rytkoset_theme_without_pending_manual_membership( $pending, $email ) {
+		foreach ( array_keys( $pending ) as $key ) {
+			if ( rytkoset_theme_normalize_family_member_email( (string) $key ) === $email ) {
+				unset( $pending[ $key ] );
+			}
+		}
+
+		return $pending;
 	}
 }
 
@@ -382,21 +478,41 @@ if ( ! function_exists( 'rytkoset_theme_remove_pending_manual_membership' ) ) {
 	/**
 	 * Removes one pending manual membership entry.
 	 *
-	 * @param string $email Email address (any casing).
+	 * @param string   $email    Email address (any casing).
+	 * @param int|null $admin_id Administrator to log the removal for, or null to leave it unlogged.
 	 * @return bool True when an entry was removed.
 	 */
-	function rytkoset_theme_remove_pending_manual_membership( $email ) {
+	function rytkoset_theme_remove_pending_manual_membership( $email, $admin_id = null ) {
 		$email   = rytkoset_theme_normalize_family_member_email( (string) $email );
-		$pending = rytkoset_theme_get_pending_manual_memberships();
+		$removed = false;
 
-		if ( '' === $email || ! isset( $pending[ $email ] ) ) {
+		if ( '' === $email ) {
 			return false;
 		}
 
-		unset( $pending[ $email ] );
-		rytkoset_theme_save_pending_manual_memberships( $pending );
+		return rytkoset_theme_run_with_membership_activation_lock(
+			static function () use ( $email, $admin_id, &$removed ) {
+				$saved = rytkoset_theme_change_membership_activation_option(
+					rytkoset_theme_get_pending_manual_memberships_option_name(),
+					static function ( $pending ) use ( $email, &$removed ) {
+						$kept    = rytkoset_theme_without_pending_manual_membership( $pending, $email );
+						$removed = count( $kept ) < count( $pending );
 
-		return true;
+						return $kept;
+					}
+				);
+
+				if ( ! $saved || ! $removed ) {
+					return false;
+				}
+
+				if ( null !== $admin_id ) {
+					rytkoset_theme_membership_activation_add_log_row( $email, 'pending_removed', $admin_id );
+				}
+
+				return true;
+			}
+		);
 	}
 }
 
@@ -466,9 +582,37 @@ if ( ! function_exists( 'rytkoset_theme_send_membership_activation_invite_email'
 	}
 }
 
+if ( ! function_exists( 'rytkoset_theme_membership_activation_add_log_row' ) ) {
+	/**
+	 * Adds one processing entry to the activation log (newest first, capped). The caller holds the lock.
+	 *
+	 * @param string $email    Processed email address.
+	 * @param string $result   Result code.
+	 * @param int    $admin_id Acting administrator user ID (0 = automatic on registration).
+	 * @return bool
+	 */
+	function rytkoset_theme_membership_activation_add_log_row( $email, $result, $admin_id ) {
+		$row = array(
+			'time'     => current_time( 'mysql' ),
+			'email'    => sanitize_email( (string) $email ),
+			'result'   => sanitize_key( (string) $result ),
+			'admin_id' => absint( $admin_id ),
+		);
+
+		return rytkoset_theme_change_membership_activation_option(
+			rytkoset_theme_get_membership_activation_log_option_name(),
+			static function ( $log ) use ( $row ) {
+				array_unshift( $log, $row );
+
+				return array_slice( $log, 0, rytkoset_theme_get_membership_activation_log_max_entries() );
+			}
+		);
+	}
+}
+
 if ( ! function_exists( 'rytkoset_theme_membership_activation_append_log' ) ) {
 	/**
-	 * Appends one processing entry to the activation log (newest first, capped).
+	 * Takes the lock and adds one processing entry to the activation log.
 	 *
 	 * @param string $email    Processed email address.
 	 * @param string $result   Result code.
@@ -476,24 +620,11 @@ if ( ! function_exists( 'rytkoset_theme_membership_activation_append_log' ) ) {
 	 * @return void
 	 */
 	function rytkoset_theme_membership_activation_append_log( $email, $result, $admin_id ) {
-		$option_name = rytkoset_theme_get_membership_activation_log_option_name();
-		$log         = get_option( $option_name, array() );
-
-		if ( ! is_array( $log ) ) {
-			$log = array();
-		}
-
-		array_unshift(
-			$log,
-			array(
-				'time'     => current_time( 'mysql' ),
-				'email'    => sanitize_email( (string) $email ),
-				'result'   => sanitize_key( (string) $result ),
-				'admin_id' => absint( $admin_id ),
-			)
+		rytkoset_theme_run_with_membership_activation_lock(
+			static function () use ( $email, $result, $admin_id ) {
+				return rytkoset_theme_membership_activation_add_log_row( $email, $result, $admin_id );
+			}
 		);
-
-		update_option( $option_name, array_slice( $log, 0, rytkoset_theme_get_membership_activation_log_max_entries() ), false );
 	}
 }
 
@@ -525,10 +656,123 @@ if ( ! function_exists( 'rytkoset_theme_get_membership_activation_result_label' 
 			'invited'             => __( 'Vahvistettua tiliä ei löytynyt: jäsenyys odottaa ja kutsuviesti lähetettiin.', 'rytkoset-theme' ),
 			'pending_updated'     => __( 'Vahvistettua tiliä ei löytynyt: odottavat jäsenyystiedot päivitettiin, kutsua ei lähetetty uudelleen.', 'rytkoset-theme' ),
 			'invite_failed'       => __( 'Kutsuviestin lähetys epäonnistui: jäsenyys jää odottamaan, yritä lähetystä uudelleen.', 'rytkoset-theme' ),
+			'save_failed'         => __( 'Tallennus epäonnistui. Käsittele osoite uudelleen.', 'rytkoset-theme' ),
+			'invite_unrecorded'   => __( 'Kutsuviesti lähetettiin, mutta lähetysmerkinnän tallennus epäonnistui. Jos käsittelet osoitteen uudelleen, kutsu voi lähteä toisen kerran.', 'rytkoset-theme' ),
 			'pending_removed'     => __( 'Odottava jäsenyys poistettu.', 'rytkoset-theme' ),
 		);
 
 		return isset( $labels[ $result ] ) ? $labels[ $result ] : $result;
+	}
+}
+
+if ( ! function_exists( 'rytkoset_theme_membership_activation_apply_to_account' ) ) {
+	/**
+	 * Applies a membership to an account and clears the address's pending entry (#771).
+	 *
+	 * The lookup, the membership update, the removal and the log row share one
+	 * lock, so a pending entry erased or replaced by another request is never
+	 * applied from an old copy. The confirmation email is sent after the lock.
+	 *
+	 * @param int                        $user_id    Verified account's user ID.
+	 * @param string                     $email      Normalized email address.
+	 * @param array<string, string>|null $membership Details to apply, or null to use the pending entry.
+	 * @param int                        $admin_id   Acting administrator user ID (0 = automatic).
+	 * @return string|false Result code, '' when there was no pending entry, false when the change has to be retried.
+	 */
+	function rytkoset_theme_membership_activation_apply_to_account( $user_id, $email, $membership, $admin_id ) {
+		$became_active = false;
+
+		$result = rytkoset_theme_run_with_membership_activation_lock(
+			static function () use ( $user_id, $email, $membership, $admin_id, &$became_active ) {
+				$result    = '';
+				$lost_lock = false;
+				$cleared   = rytkoset_theme_change_membership_activation_option(
+					rytkoset_theme_get_pending_manual_memberships_option_name(),
+					static function ( $pending ) use ( $user_id, $email, $membership, &$became_active, &$result, &$lost_lock ) {
+						$details = $membership;
+
+						if ( null === $details ) {
+							$details = rytkoset_theme_normalize_pending_manual_membership_entry( $pending[ $email ] ?? array() );
+						}
+
+						// The account must not change after the lock has moved to another request.
+						if ( empty( $details ) || ! rytkoset_theme_renew_event_messaging_lock( 'membership_activation' ) ) {
+							$lost_lock = ! empty( $details );
+
+							return $pending;
+						}
+
+						$result = rytkoset_theme_store_manual_membership( $user_id, $details, $became_active );
+
+						return rytkoset_theme_without_pending_manual_membership( $pending, $email );
+					}
+				);
+
+				// Safe to repeat: applying the same details again never shortens a membership.
+				if ( ! $cleared || $lost_lock ) {
+					return false;
+				}
+
+				if ( '' !== $result ) {
+					rytkoset_theme_membership_activation_add_log_row(
+						$email,
+						null === $membership && 'applied' === $result ? 'applied_on_register' : $result,
+						$admin_id
+					);
+				}
+
+				return $result;
+			}
+		);
+
+		if ( $became_active ) {
+			rytkoset_theme_send_membership_confirmation_email( $user_id );
+		}
+
+		return $result;
+	}
+}
+
+if ( ! function_exists( 'rytkoset_theme_membership_activation_finish_invite' ) ) {
+	/**
+	 * Records the outcome of an invite after the email attempt (#771).
+	 *
+	 * Nothing is stored when the pending entry disappeared while the email was
+	 * being sent: the address was erased, or the membership was already claimed.
+	 *
+	 * @param string $email    Normalized email address.
+	 * @param bool   $sent     Whether the invite was accepted for delivery.
+	 * @param int    $admin_id Acting administrator user ID.
+	 * @return string Result code.
+	 */
+	function rytkoset_theme_membership_activation_finish_invite( $email, $sent, $admin_id ) {
+		$result = $sent ? 'invited' : 'invite_failed';
+
+		$recorded = rytkoset_theme_run_with_membership_activation_lock(
+			static function () use ( $email, $sent, $admin_id, $result ) {
+				$exists = false;
+				$saved  = rytkoset_theme_change_membership_activation_option(
+					rytkoset_theme_get_pending_manual_memberships_option_name(),
+					static function ( $pending ) use ( $email, $sent, &$exists ) {
+						$exists = isset( $pending[ $email ] ) && is_array( $pending[ $email ] );
+
+						if ( $exists && $sent ) {
+							$pending[ $email ]['invite_sent_at'] = current_time( 'mysql' );
+						}
+
+						return $pending;
+					}
+				);
+
+				if ( $saved && $exists ) {
+					rytkoset_theme_membership_activation_add_log_row( $email, $result, $admin_id );
+				}
+
+				return $saved;
+			}
+		);
+
+		return $sent && ! $recorded ? 'invite_unrecorded' : $result;
 	}
 }
 
@@ -547,43 +791,60 @@ if ( ! function_exists( 'rytkoset_theme_membership_activation_process_email' ) )
 		$user = rytkoset_theme_get_verified_user_by_email( $email );
 
 		if ( $user instanceof WP_User && $user->ID > 0 ) {
-			$result = rytkoset_theme_apply_manual_membership( (int) $user->ID, $membership );
+			$result = rytkoset_theme_membership_activation_apply_to_account( (int) $user->ID, $email, $membership, $admin_id );
 
-			// A previously stored pending entry is now superseded by the direct update.
-			rytkoset_theme_remove_pending_manual_membership( $email );
-			rytkoset_theme_membership_activation_append_log( $email, $result, $admin_id );
-
-			return $result;
+			return false === $result ? 'save_failed' : $result;
 		}
 
-		$pending  = rytkoset_theme_get_pending_manual_memberships();
-		$existing = isset( $pending[ $email ] ) ? $pending[ $email ] : array();
+		$needs_invite = true;
 
-		$entry = array(
-			'type'           => $membership['type'],
-			'period'         => $membership['period'],
-			'expires'        => $membership['expires'],
-			'created_at'     => '' !== (string) ( $existing['created_at'] ?? '' ) ? $existing['created_at'] : current_time( 'mysql' ),
-			'invite_sent_at' => (string) ( $existing['invite_sent_at'] ?? '' ),
-			'added_by'       => $admin_id,
+		// Store the entry before sending, so an invite is never sent for a membership that
+		// could not be saved (#771).
+		$saved = rytkoset_theme_run_with_membership_activation_lock(
+			static function () use ( $email, $membership, $resend, $admin_id, &$needs_invite ) {
+				$saved = rytkoset_theme_change_membership_activation_option(
+					rytkoset_theme_get_pending_manual_memberships_option_name(),
+					static function ( $pending ) use ( $email, $membership, $resend, $admin_id, &$needs_invite ) {
+						$existing       = rytkoset_theme_normalize_pending_manual_membership_entry( $pending[ $email ] ?? array() );
+						$now            = current_time( 'mysql' );
+						$invite_sent_at = (string) ( $existing['invite_sent_at'] ?? '' );
+						$needs_invite   = '' === $invite_sent_at || $resend;
+
+						$pending[ $email ] = array(
+							'type'           => $membership['type'],
+							'period'         => $membership['period'],
+							'expires'        => $membership['expires'],
+							'created_at'     => '' !== (string) ( $existing['created_at'] ?? '' ) ? $existing['created_at'] : $now,
+							'updated_at'     => $now,
+							'invite_sent_at' => $invite_sent_at,
+							'added_by'       => $admin_id,
+						);
+
+						return $pending;
+					}
+				);
+
+				if ( $saved && ! $needs_invite ) {
+					rytkoset_theme_membership_activation_add_log_row( $email, 'pending_updated', $admin_id );
+				}
+
+				return $saved;
+			}
 		);
 
-		$already_invited = '' !== $entry['invite_sent_at'];
-
-		if ( $already_invited && ! $resend ) {
-			$result = 'pending_updated';
-		} elseif ( rytkoset_theme_send_membership_activation_invite_email( $email ) ) {
-			$entry['invite_sent_at'] = current_time( 'mysql' );
-			$result                  = 'invited';
-		} else {
-			$result = 'invite_failed';
+		if ( ! $saved ) {
+			return 'save_failed';
 		}
 
-		$pending[ $email ] = $entry;
-		rytkoset_theme_save_pending_manual_memberships( $pending );
-		rytkoset_theme_membership_activation_append_log( $email, $result, $admin_id );
+		if ( ! $needs_invite ) {
+			return 'pending_updated';
+		}
 
-		return $result;
+		return rytkoset_theme_membership_activation_finish_invite(
+			$email,
+			rytkoset_theme_send_membership_activation_invite_email( $email ),
+			$admin_id
+		);
 	}
 }
 
@@ -649,29 +910,20 @@ if ( ! function_exists( 'rytkoset_theme_apply_pending_manual_membership_for_veri
 			return;
 		}
 
-		$email   = rytkoset_theme_normalize_family_member_email( (string) $user->user_email );
-		$pending = rytkoset_theme_get_pending_manual_memberships();
+		$email = rytkoset_theme_normalize_family_member_email( (string) $user->user_email );
 
-		if ( '' === $email || ! isset( $pending[ $email ] ) ) {
+		if ( '' === $email || ! isset( rytkoset_theme_get_pending_manual_memberships()[ $email ] ) ) {
 			return;
 		}
 
-		$membership = array(
-			'type'    => $pending[ $email ]['type'],
-			'period'  => $pending[ $email ]['period'],
-			'expires' => $pending[ $email ]['expires'],
-		);
+		$result = rytkoset_theme_membership_activation_apply_to_account( (int) $user->ID, $email, null, 0 );
 
-		$result = rytkoset_theme_apply_manual_membership( (int) $user->ID, $membership );
-
-		unset( $pending[ $email ] );
-		rytkoset_theme_save_pending_manual_memberships( $pending );
-		rytkoset_theme_membership_activation_append_log(
-			$email,
-			'applied' === $result ? 'applied_on_register' : $result,
-			0
-		);
+		// The address is verified only once, so a busy lock or a failed write must not lose the activation.
+		if ( false === $result ) {
+			wp_schedule_single_event( time() + MINUTE_IN_SECONDS, 'rytkoset_theme_retry_pending_manual_membership', array( (int) $user->ID ) );
+		}
 	}
+	add_action( 'rytkoset_theme_retry_pending_manual_membership', 'rytkoset_theme_apply_pending_manual_membership_for_verified_user' );
 	add_action( 'rytkoset_theme_user_email_verified', 'rytkoset_theme_apply_pending_manual_membership_for_verified_user' );
 }
 
@@ -781,8 +1033,7 @@ if ( ! function_exists( 'rytkoset_theme_handle_membership_activation_submit' ) )
 				? rytkoset_theme_normalize_family_member_email( sanitize_text_field( wp_unslash( $_POST['rytkoset_activation_pending_email'] ) ) )
 				: '';
 
-			if ( '' !== $email && rytkoset_theme_remove_pending_manual_membership( $email ) ) {
-				rytkoset_theme_membership_activation_append_log( $email, 'pending_removed', $admin_id );
+			if ( '' !== $email && rytkoset_theme_remove_pending_manual_membership( $email, $admin_id ) ) {
 				$notice['results'][] = array(
 					'email'  => $email,
 					'result' => 'pending_removed',
@@ -949,6 +1200,15 @@ if ( ! function_exists( 'rytkoset_theme_render_membership_activation_admin_page'
 				</table>
 				<p class="description">
 					<?php esc_html_e( 'Poisto lopettaa odottavan jäsenyyden: sähköpostiosoitteen vahvistaminen ei enää aktivoi jäsenyyttä automaattisesti.', 'rytkoset-theme' ); ?>
+					<?php
+					echo esc_html(
+						sprintf(
+							/* translators: %d: retention period in months. */
+							__( 'Odottava jäsenyys poistuu automaattisesti, kun viimeisestä käsittelystä on kulunut %d kuukautta.', 'rytkoset-theme' ),
+							rytkoset_theme_get_pending_manual_membership_retention_months()
+						)
+					);
+					?>
 				</p>
 			<?php endif; ?>
 

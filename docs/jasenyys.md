@@ -575,11 +575,45 @@ Sivu näyttää myös:
 
 - **Tiliä odottavat jäsenyydet** -taulukon (osoite, jäsenyys, kutsun
   lähetysaika, lisääjä) ja rivikohtaisen **Poista**-toiminnon, joka lopettaa
-  odottavan jäsenyyden (osoitteen vahvistus ei enää aktivoi sitä). Poistoa
-  käytetään myös, jos rekisteröity pyytää tietojensa poistoa.
+  odottavan jäsenyyden (osoitteen vahvistus ei enää aktivoi sitä).
 - **Viimeisimmät käsittelyt** -lokin (aika, osoite, tulos, käsittelijä;
   optio `rytkoset_membership_activation_log`, uusin ensin, enintään 200
   merkintää). Lokiin ei tallenneta viestien sisältöjä.
+
+### Säilytysajat ja tietopyynnöt (#771)
+
+Päivittäinen WP-Cron-ajo (`rytkoset_theme_membership_activation_retention`)
+poistaa vanhentuneet tiedot:
+
+| Tieto | Säilytysaika | Suodatin |
+| --- | --- | --- |
+| Käsittelylokin rivi | 12 kuukautta käsittelystä | `rytkoset_theme_membership_activation_log_retention_months` |
+| Tiliä odottava jäsenyys | 24 kuukautta viimeisestä käsittelystä tai kutsusta | `rytkoset_theme_pending_manual_membership_retention_months` |
+
+- Osoitteen uusi käsittely aloittaa odottavan jäsenyyden säilytysajan alusta.
+  Jos jäsen ei ole vahvistanut tiliään 24 kuukaudessa, käsittele osoite
+  työkalulla uudelleen.
+- Odottava jäsenyys, jolta puuttuu kelvollinen aikaleima, saa ajon ajankohdan
+  päivitysajakseen. Lokirivi ilman kelvollista aikaa poistetaan.
+- Automaattista poistoa ei kirjata lokiin, koska kirjaus tallentaisi osoitteen
+  uudelleen.
+
+**Työkalut → Vie henkilötiedot** sisältää henkilön odottavan jäsenyyden ja
+lokirivit ilman käsittelijän tietoja. **Työkalut → Poista henkilötiedot** poistaa
+ne. Jos poisto ei onnistu, työkalu ilmoittaa siitä ja poisto on ajettava
+uudelleen. Tilille jo kytketty jäsenyys on käyttäjän metatietoa, eikä tämä poisto
+koske sitä.
+
+Molempien optioiden muutokset tehdään saman tietokantalukon sisällä, ja arvo
+luetaan silloin uudelleen. Samanaikainen käsittely ei siksi palauta juuri
+poistettua osoitetta. Sähköpostit lähetetään lukon ulkopuolella:
+
+- Jos odottavan jäsenyyden tallennus epäonnistuu, kutsua ei lähetetä ja tulos
+  kehottaa käsittelemään osoitteen uudelleen.
+- Jos kutsu lähtee mutta lähetysmerkintä ei tallennu, tulos varoittaa, että uusi
+  käsittely voi lähettää kutsun toisen kerran.
+- Jos tallennus ei onnistu, kun jäsen vahvistaa osoitteensa, kytkentää yritetään
+  uudelleen noin minuutin kuluttua.
 
 GDPR-rajaus: työkalu käsittelee vain sähköpostiosoitteen ja tuotteelta kopioidut
 jäsenyystiedot. Käsittelyperuste on yhdistyksen jäsenyyden hoitaminen
