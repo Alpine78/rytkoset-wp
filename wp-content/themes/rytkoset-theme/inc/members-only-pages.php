@@ -139,6 +139,12 @@ function rytkoset_theme_render_members_only_page_metabox( $post ) {
 	<p class="description">
 		<?php esc_html_e( 'Vain aktiiviset jäsenet näkevät sisällön. Muille näytetään sisällön tilalle kirjautumis- ja liittymiskehote; sivun otsikko näkyy kaikille.', 'rytkoset-theme' ); ?>
 	</p>
+	<p class="description">
+		<?php esc_html_e( 'Rajaus koskee sivun omaa tekstiä. Blogin kirjoitusluettelo ja kaupan tuotteet näkyvät edelleen kaikille.', 'rytkoset-theme' ); ?>
+	</p>
+	<p class="description">
+		<?php esc_html_e( 'Tekstiin upotetut kuvat ja liitteet ovat julkisia tiedostoja. Älä lisää sivulle luottamuksellisia tiedostoja.', 'rytkoset-theme' ); ?>
+	</p>
 	<?php
 }
 
@@ -181,6 +187,55 @@ function rytkoset_theme_save_members_only_page( $post_id, $post ) {
 	}
 }
 add_action( 'save_post_page', 'rytkoset_theme_save_members_only_page', 10, 2 );
+
+/**
+ * Replaces restricted page content on templates without their own access check (#780).
+ *
+ * page.php shows the full login prompt and never calls the_content() for a locked page. Any
+ * other template, such as page-blogi.php or a plugin's page template, would print the text.
+ * Runs last so that nothing another filter derives from the content is left in the output.
+ *
+ * @param string $content Rendered post content.
+ * @return string
+ */
+function rytkoset_theme_protect_members_only_page_content( $content ) {
+	if ( ! rytkoset_theme_should_hide_members_only_page( get_post() ) ) {
+		return $content;
+	}
+
+	return wpautop( rytkoset_theme_get_members_only_page_locked_notice() );
+}
+add_filter( 'the_content', 'rytkoset_theme_protect_members_only_page_content', PHP_INT_MAX );
+
+/**
+ * Replaces the shop archive description when the shop page is restricted (#780).
+ *
+ * WooCommerce prints the shop page's text on the product archive straight from post_content,
+ * without the_content(). Runs before that callback and removes it for viewers without access.
+ *
+ * @return void
+ */
+function rytkoset_theme_protect_members_only_shop_description() {
+	if ( ! function_exists( 'wc_get_page_id' ) || ! is_post_type_archive( 'product' ) || is_search() ) {
+		return;
+	}
+
+	// WooCommerce prints the description on the first page only.
+	if ( absint( get_query_var( 'paged' ) ) > 1 ) {
+		return;
+	}
+
+	$shop_page_id = (int) wc_get_page_id( 'shop' );
+
+	if ( $shop_page_id <= 0 || ! rytkoset_theme_should_hide_members_only_page( $shop_page_id ) ) {
+		return;
+	}
+
+	remove_action( 'woocommerce_archive_description', 'woocommerce_product_archive_description', 10 );
+
+	echo '<div class="page-description">' . wp_kses_post( wpautop( rytkoset_theme_get_members_only_page_locked_notice() ) ) . '</div>';
+}
+add_action( 'woocommerce_archive_description', 'rytkoset_theme_protect_members_only_shop_description', 5 );
 
 /**
  * Suppresses content-derived excerpts for restricted pages.

@@ -114,4 +114,52 @@ final class MembersOnlyPageTest extends Rytkoset_Theme_Test_Case {
 			rytkoset_theme_protect_members_only_page_excerpt( 'Vapaa ote', 10 )
 		);
 	}
+
+	// --- Templates without their own access check (#780) --------------------
+
+	public function test_content_replaced_on_any_template_when_hidden(): void {
+		$this->page( 10, true );
+		$GLOBALS['rytkoset_test_current_post'] = 10;
+
+		$content = apply_filters( 'the_content', '<p>Salainen teksti</p>' );
+
+		$this->assertStringNotContainsString( 'Salainen', $content );
+		$this->assertStringContainsString( rytkoset_theme_get_members_only_page_locked_notice(), $content );
+	}
+
+	public function test_content_untouched_for_member_and_unrestricted_page(): void {
+		$this->page( 10, true );
+		$this->page( 11, false );
+		$this->make_member( 1 );
+
+		$GLOBALS['rytkoset_test_current_post'] = 11;
+		$this->assertSame( 'Teksti', rytkoset_theme_protect_members_only_page_content( 'Teksti' ) );
+
+		$GLOBALS['rytkoset_test_current_post'] = 10;
+		$GLOBALS['rytkoset_test_current_user'] = 1;
+		$this->assertSame( 'Teksti', rytkoset_theme_protect_members_only_page_content( 'Teksti' ) );
+	}
+
+	public function test_rank_math_schema_blocks_removed_when_hidden(): void {
+		$this->page( 10, true );
+		$this->page( 11, false );
+		$blocks = array( array( 'blockName' => 'rank-math/faq-block' ) );
+
+		$GLOBALS['rytkoset_test_current_post'] = 10;
+		$this->assertSame( array(), apply_filters( 'rank_math/schema/block/before_filter', $blocks ) );
+
+		$GLOBALS['rytkoset_test_current_post'] = 11;
+		$this->assertSame( $blocks, apply_filters( 'rank_math/schema/block/before_filter', $blocks ) );
+	}
+
+	public function test_metabox_tells_what_stays_public(): void {
+		$this->page( 10, false );
+
+		ob_start();
+		rytkoset_theme_render_members_only_page_metabox( get_post( 10 ) );
+		$html = (string) ob_get_clean();
+
+		$this->assertStringContainsString( 'upotetut kuvat ja liitteet ovat julkisia', $html );
+		$this->assertStringContainsString( 'kirjoitusluettelo', $html );
+	}
 }

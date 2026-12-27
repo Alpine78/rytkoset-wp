@@ -195,6 +195,30 @@ function rytkoset_theme_social_meta() {
 add_action( 'wp_head', 'rytkoset_theme_social_meta', 5 );
 
 /**
+ * Returns the restricted post whose text Rank Math would describe on this request.
+ *
+ * Covers singular views and the WooCommerce shop archive, where Rank Math describes the page
+ * assigned as the shop although the request is not singular (#780).
+ *
+ * @return int Post ID, or 0 when nothing has to be hidden.
+ */
+function rytkoset_theme_get_restricted_seo_post_id() {
+	$post_id = 0;
+
+	if ( is_admin() ) {
+		return 0;
+	}
+
+	if ( is_singular() ) {
+		$post_id = (int) get_queried_object_id();
+	} elseif ( function_exists( 'wc_get_page_id' ) && is_post_type_archive( 'product' ) ) {
+		$post_id = (int) wc_get_page_id( 'shop' );
+	}
+
+	return $post_id > 0 && rytkoset_theme_content_is_access_restricted( $post_id ) ? $post_id : 0;
+}
+
+/**
  * Replaces the Rank Math meta description for restricted content.
  *
  * Rank Math auto-generates its `<meta name="description">`, `og:description` and
@@ -206,15 +230,11 @@ add_action( 'wp_head', 'rytkoset_theme_social_meta', 5 );
  * @return string
  */
 function rytkoset_theme_rankmath_protect_description( $description ) {
-	if ( is_admin() || ! is_singular() ) {
+	$post_id = rytkoset_theme_get_restricted_seo_post_id();
+
+	if ( ! $post_id ) {
 		return $description;
 	}
-
-	if ( ! rytkoset_theme_content_is_access_restricted( get_queried_object_id() ) ) {
-		return $description;
-	}
-
-	$post_id = get_queried_object_id();
 
 	// Keep a manual excerpt as an intentional public teaser; otherwise fall back to the site
 	// tagline so Rank Math never reaches the protected post content.
@@ -236,11 +256,7 @@ add_filter( 'rank_math/frontend/description', 'rytkoset_theme_rankmath_protect_d
  * @return array
  */
 function rytkoset_theme_rankmath_protect_jsonld( $data ) {
-	if ( is_admin() || ! is_singular() ) {
-		return $data;
-	}
-
-	if ( ! is_array( $data ) || ! rytkoset_theme_content_is_access_restricted( get_queried_object_id() ) ) {
+	if ( ! is_array( $data ) || ! rytkoset_theme_get_restricted_seo_post_id() ) {
 		return $data;
 	}
 
@@ -253,3 +269,17 @@ function rytkoset_theme_rankmath_protect_jsonld( $data ) {
 	return $data;
 }
 add_filter( 'rank_math/json_ld', 'rytkoset_theme_rankmath_protect_jsonld', 99 );
+
+/**
+ * Keeps restricted blocks out of Rank Math's JSON-LD (#780).
+ *
+ * Rank Math builds FAQ and HowTo schema straight from the blocks in post_content, so the
+ * questions and answers of a restricted page would stay readable in the page source.
+ *
+ * @param array $blocks Parsed blocks of the current post.
+ * @return array
+ */
+function rytkoset_theme_rankmath_protect_schema_blocks( $blocks ) {
+	return rytkoset_theme_content_is_access_restricted() ? array() : $blocks;
+}
+add_filter( 'rank_math/schema/block/before_filter', 'rytkoset_theme_rankmath_protect_schema_blocks' );
