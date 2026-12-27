@@ -500,7 +500,7 @@ final class MembershipActivationTest extends Rytkoset_Theme_Test_Case {
 	}
 
 	public function test_result_labels_exist_for_all_codes(): void {
-		foreach ( array( 'applied', 'applied_on_register', 'skipped_covered', 'invited', 'pending_updated', 'invite_failed', 'pending_removed' ) as $code ) {
+		foreach ( array( 'applied', 'applied_on_register', 'skipped_covered', 'invited', 'pending_updated', 'invite_failed', 'save_failed', 'invite_unrecorded', 'pending_removed' ) as $code ) {
 			$this->assertNotSame( $code, rytkoset_theme_get_membership_activation_result_label( $code ) );
 		}
 	}
