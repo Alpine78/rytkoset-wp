@@ -40,7 +40,7 @@ henkilökohtaisia peruutuslinkkejä, cron-avaimia tai tilaajarekisterin tietoja.
 | Tuotannon AcyMailing-versio ja ZIP-tuonti | 24.12.2026: kirje tuotu ja lähetetty; versio kirjaamatta |
 | Kuvat, painike ja kaikki tuotantolinkit | 24.12.2026: kuva ja painike näkyivät oikein; linkkien klikkauksia tilastossa. Jokaista linkkiä ei kirjattu erikseen. |
 | Selainversio | 24.12.2026: Lue selaimessa -linkki toimi |
-| Henkilökohtainen peruutus testitilaajalla | 26.12.2026: linkki avasi tilaajan oman Sähköpostiasetukset-sivun. Peruutuksen tallentuminen kirjaamatta. |
+| Henkilökohtainen peruutus testitilaajalla | 27.12.2026: `Rytkoset.net GDPR` näkyi peruutussivulla, ja sen peruutus tallentui. Testilistan tilaus säilyi. |
 | Kaksi sähköpostiohjelmaa ja mobiili | 24.12.2026: ulkoasu oikein Thunderbirdissä ja iPhonen Mailissa. Tilastossa avauksia myös Gmailissa; Outlookia ei tarkistettu. |
 | Jono enintään 16 viestiä tunnissa ilman avointa selainistuntoa | Jono etenee selain suljettuna. Ylläpitäjän päätös 26.12.2026: pidetään nykyinen 18 viestiä kerran tunnissa eikä hidasteta tahtia 16 viestiin. |
 | Lisenssipäätös | AcyMailing Essential uusittu; vaihtoa The Newsletter Pluginiin ei tarvita |

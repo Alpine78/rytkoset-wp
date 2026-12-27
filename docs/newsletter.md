@@ -373,12 +373,14 @@ Suomenkielinen lomake otetaan käyttöön AcyMailingin asetuksista:
 4. Jos AcyMailing ehdottaa uusimman kielitiedoston lataamista, lataa se ja tallenna kieli.
 5. Päivitä footer ja testaa lomake kirjautumattomana.
 
-Jos tekstit jäävät englanniksi, tarkista AcyMailingin `fi-FI`-kielestä ainakin nämä avaimet:
+Jos tekstit jäävät englanniksi, tarkista AcyMailingin `fi-FI`-kielestä ainakin nämä avaimet (kaksi viimeistä kuuluvat peruutussivulle):
 
 ```ini
 ACYM_EMAIL="Sähköposti"
 ACYM_PRIVACY_POLICY="tietosuojaselosteen"
 ACYM_I_AGREE_PRIVACY="Hyväksyn %s"
+ACYM_SHARE_YOUR_REASONS="Haluatko kertoa, miksi perut tilauksen?"
+ACYM_SUBSCRIPTION_UPDATED_OK="Tilausasetukset päivitetty."
 ```
 
 Lomakkeen `Display only for those languages: Suomi` rajaa lomakkeen näkymistä kielen perusteella, mutta se ei yksin käännä lomakkeen tekstejä.
