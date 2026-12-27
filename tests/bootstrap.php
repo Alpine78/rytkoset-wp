@@ -49,6 +49,7 @@ $GLOBALS['rytkoset_test_options']      = array(); // [option] => value (get_opti
 $GLOBALS['rytkoset_test_roles']        = array(); // [role slug] => WP_Role (get_role)
 $GLOBALS['rytkoset_test_transients']   = array(); // [transient] => value
 $GLOBALS['rytkoset_test_option_write_failures'] = array(); // option/transient names whose writes fail
+$GLOBALS['rytkoset_test_option_writes'] = array(); // option names passed to update_option()
 $GLOBALS['rytkoset_test_next_post_id'] = 1000;    // auto-increment ID for wp_insert_post()
 $GLOBALS['rytkoset_test_redirects']    = array(); // captured wp_safe_redirect() calls
 $GLOBALS['rytkoset_test_locale']       = 'fi_FI'; // determine_locale()/get_locale()
@@ -101,6 +102,7 @@ function rytkoset_test_reset(): void {
 	$GLOBALS['rytkoset_test_roles']         = array();
 	$GLOBALS['rytkoset_test_transients']    = array();
 	$GLOBALS['rytkoset_test_option_write_failures'] = array();
+	$GLOBALS['rytkoset_test_option_writes'] = array();
 	$GLOBALS['rytkoset_test_next_post_id']  = 1000;
 	$GLOBALS['rytkoset_test_redirects']     = array();
 	$GLOBALS['rytkoset_test_locale']        = 'fi_FI';
@@ -2062,6 +2064,8 @@ function get_option( $option, $default_value = false ) {
 }
 
 function update_option( $option, $value, $autoload = null ): bool {
+	$GLOBALS['rytkoset_test_option_writes'][] = (string) $option;
+
 	if ( in_array( (string) $option, $GLOBALS['rytkoset_test_option_write_failures'], true ) ) {
 		return false;
 	}

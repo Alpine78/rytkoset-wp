@@ -55,6 +55,7 @@ require_once get_template_directory() . '/inc/user-email-verification.php';
 require_once get_template_directory() . '/inc/user-membership.php';
 require_once get_template_directory() . '/inc/member-newsletter.php';
 require_once get_template_directory() . '/inc/user-membership-activation.php';
+require_once get_template_directory() . '/inc/user-membership-activation-privacy.php';
 require_once get_template_directory() . '/inc/user-memberships-admin.php';
 require_once get_template_directory() . '/inc/members-only-pages.php';
 require_once get_template_directory() . '/inc/woocommerce-translations.php';
