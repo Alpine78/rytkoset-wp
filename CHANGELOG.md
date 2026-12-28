@@ -6,6 +6,8 @@ Kaikki merkittävät muutokset tähän projektiin kirjataan tähän tiedostoon.
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-28
+
 ### Changed
 - #776: päivitetty PHPCS-kehitysriippuvuudet versioihin, joissa julkaistut haavoittuvuudet on korjattu (`squizlabs/php_codesniffer` 3.13.6, `phpcsstandards/phpcsutils` 1.2.3, `phpcsstandards/phpcsextra` 1.5.1, `wp-coding-standards/wpcs` 3.4.1). `composer.json` vaatii PHPCS:stä ja WPCS:stä vähintään nämä versiot. Paketit ovat käytössä vain kehityksessä ja CI:ssä.
 - #778: lisätty kiintiölukon uusintojen määrälle ja viiveelle suodattimet, joilla viisi PHPUnit-testiä ohittaa odotuksen. Tuotannon oletus on 20 uusintaa 100 ms välein. Chatin määräaikatesti käyttää simuloitua kelloa (`docs/tietoturva.md`).
