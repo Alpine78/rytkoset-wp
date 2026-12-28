@@ -135,13 +135,15 @@ ja sitten viimeiset 20 valmistunutta lähetystä:
 | Sarake | Sisältö |
 | --- | --- |
 | Aihe | Sähköpostin aihe; alla tapahtuman otsikko (tai "Kaikki tapahtumat") ja lähettäjä |
-| Tila | Tilamerkki: sininen **Jonossa, X / Y jäljellä**, vihreä **Lähetetty** tai **Valmis**, keltainen **Lähetetty** kun osa epäonnistui ja punainen **Epäonnistui** kun yksikään ei mennyt perille. Alla epäonnistuneiden ja ohitettujen (ei osoitetta) määrät, kun niitä on |
+| Tila | Tilamerkki: **Jonossa, X / Y jäljellä**, **Lähetetty**, **Valmis**, **Epäonnistui** tai **Ohitettu**. Alla epäonnistuneiden ja ohitettujen määrät, kun niitä on |
 | Vastaanottajia | Työn vastaanottajien kokonaismäärä |
 | Aika | Jonossa olevalla työllä luontiaika, valmiilla valmistumisaika |
 
 Kapealla näytöllä taulukon rivit näkyvät kortteina sarakeotsikoineen.
 
 Lokia tallennetaan max 50 viimeisintä merkintää WordPressin option-taulukkoon avaimella `rytkoset_event_messaging_log`. Vanhin merkintä poistuu, kun uusi tulee tilalle (FIFO).
+
+**Lokin sisältö ja säilytys (#768):** loki palvelee vain viimeaikaisten lähetysten selvittämistä. Merkintään tallennetaan aihe, tapahtuma, vastaanottajajoukon suodatin, lähettäjä, aikaleimat ja lähetettyjen, epäonnistuneiden ja ohitettujen määrät. Viestin tekstiä ei tallenneta lokiin eikä jonotyöhön esikatseluna, koska sitä ei näytetä ja se voi sisältää henkilötietoja. Merkintä säilyy 180 päivää valmistumisesta (suodatin `rytkoset_theme_event_messaging_log_retention_days`). Vanhentuneet merkinnät piilotetaan heti ja poistetaan päivittäisessä anonymisointiajossa (`rytkoset_theme_prune_event_messaging_log()`), myös silloin kun uusia viestejä ei lähetetä. Sama ajo poistaa vanhoista merkinnöistä aiemmin tallennetun esikatselun. Jonotyö säilyttää viestin tekstin ja vastaanottajat, kunnes koko työ on käsitelty.
 
 ### Palautekysely-osio (#666)
 
@@ -193,4 +195,6 @@ Tapahtumalle erikseen käyttöön otettu lisäsähköpostikenttä laajentaa vast
 
 Lisäosoitteeseen lähetettävän viestin loppuun lisätään tieto siitä, että osoitteen antoi tapahtumaan ilmoittautunut henkilö, tapahtumaviestintään ja palautepyyntöön rajattu käyttötarkoitus, poistopyynnön vastausohje sekä tietosuojaselosteen linkki, jos sivu on määritetty WordPressissä. Tieto lisätään myös palautepyyntöihin. Lisäosoitteita ei viedä AcyMailingiin.
 
-Perutun ilmoittautumisen lisäosoitteet poistuvat aktiivisesta vastaanottajahausta; viestinnän nimenomainen **Peruttu**-suodatin toimii kuten ennenkin. Vastaanottajat tallennetaan jonotushetkellä: muutokset ilmoittautumiseen eivät päivitä jo luotua jonoa. Varmista siksi vastaanottajat ennen jonotusta. Pyydä teknistä ylläpitäjää tarkistamaan myös odottavat jonotyöt, jos osoite on poistettava jonotuksen jälkeen.
+Jonotus määrittää, mille osoitteille viesti voidaan lähettää. Jokaisen lähetettävän erän alussa jono hakee vastaanottajat uudestaan samalla tapahtuma- ja tilasuodattimella, myös **Kaikki tapahtumat** -valinnassa. Peruminen tai anonymisointi voi poistaa osoitteen erän vastaanottajista. **Peruttu**-suodattimella tarkoituksella valittu maksuttoman tapahtuman osallistuja on edelleen kelvollinen, jos osoite on tallella ja ilmoittautuminen on edelleen peruttu.
+
+Ohitetusta vastaanottajasta jää jonoon vain tilamerkintä, eikä ohitus kuluta lähetyskiintiötä. Viestin puhuttelu ja tapahtuman nimi muodostuvat erän alussa käytössä olevista tiedoista. Uusi ilmoittautuminen jonotuksen jälkeen ei lisää osoitetta aiempaan viestiin.

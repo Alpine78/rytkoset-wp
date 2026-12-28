@@ -41,7 +41,7 @@ $rytkoset_excerpt   = wp_trim_words( wp_strip_all_tags( bbp_get_topic_content( $
 		<div class="search-result__preview">
 			<?php if ( $rytkoset_author ) : ?>
 				<div class="search-result__author">
-					<?php echo function_exists( 'rytkoset_theme_forum_avatar' ) ? rytkoset_theme_forum_avatar( $rytkoset_author, 'sm' ) : ''; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+					<?php echo function_exists( 'rytkoset_theme_forum_avatar' ) ? rytkoset_theme_forum_avatar( $rytkoset_author, 'sm' ) : ''; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- The avatar helper escapes initials and uses fixed markup. ?>
 					<span class="search-result__author-name"><?php echo esc_html( $rytkoset_author ); ?></span>
 				</div>
 			<?php endif; ?>

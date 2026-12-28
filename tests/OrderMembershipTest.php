@@ -148,6 +148,46 @@ final class OrderMembershipTest extends Rytkoset_Theme_Test_Case {
 		$this->assertCount( 1, $GLOBALS['rytkoset_test_mails'] );
 	}
 
+	public function test_apply_to_explicit_beneficiary_uses_neither_buyer_nor_billing_address(): void {
+		$GLOBALS['rytkoset_test_now'] = '2026-06-23';
+		rytkoset_test_register_user( 10, 'buyer@example.test', 'Ostaja' );
+		rytkoset_test_register_verified_user( 11, 'recipient@example.test', 'Saaja' );
+		$order = $this->membership_order(
+			array( $this->membership_product( 'annual_individual', '2029-12-31', '2026-2029' ) ),
+			10,
+			'buyer@example.test'
+		);
+
+		$membership = rytkoset_theme_resolve_order_membership( rytkoset_theme_get_membership_order_items( $order ) );
+
+		$this->assertTrue( rytkoset_theme_apply_order_membership_to_beneficiary( $order, 11, $membership ) );
+		$this->assertFalse( rytkoset_theme_user_has_own_active_membership( 10 ) );
+		$this->assertSame( '2029-12-31', rytkoset_theme_get_user_membership( 11 )['expires'] );
+		$this->assertSame( 11, (int) $order->get_meta( rytkoset_theme_get_membership_order_beneficiary_meta_key() ) );
+		$this->assertSame( array(), $GLOBALS['rytkoset_test_mails'] );
+
+		$this->assertFalse( rytkoset_theme_apply_order_membership_to_beneficiary( $order, 10, $membership ) );
+		$this->assertFalse( rytkoset_theme_user_has_own_active_membership( 10 ) );
+		$this->assertSame( 11, (int) $order->get_meta( rytkoset_theme_get_membership_order_beneficiary_meta_key() ) );
+	}
+
+	public function test_invalid_beneficiary_or_term_leaves_membership_order_retryable(): void {
+		rytkoset_test_register_verified_user( 11, 'recipient@example.test', 'Saaja' );
+		$order = $this->membership_order(
+			array( $this->membership_product( 'annual_individual', '2029-12-31', '2026-2029' ) ),
+			0
+		);
+
+		$membership = rytkoset_theme_resolve_order_membership( rytkoset_theme_get_membership_order_items( $order ) );
+		$this->assertInstanceOf( WP_Error::class, rytkoset_theme_apply_order_membership_to_beneficiary( $order, 999, $membership ) );
+
+		$membership['expires'] = '2029-02-30';
+		$this->assertInstanceOf( WP_Error::class, rytkoset_theme_apply_order_membership_to_beneficiary( $order, 11, $membership ) );
+		$this->assertSame( '', $order->get_meta( rytkoset_theme_get_membership_order_processed_meta_key() ) );
+		$this->assertSame( '', $order->get_meta( rytkoset_theme_get_membership_order_beneficiary_meta_key() ) );
+		$this->assertSame( '', rytkoset_theme_get_user_membership( 11 )['type'] );
+	}
+
 	public function test_apply_sends_confirmation_when_user_only_inherits_family_membership(): void {
 		$GLOBALS['rytkoset_test_now'] = '2026-06-23';
 		rytkoset_test_register_user( 80, 'paakayttaja@rytkoset.test', 'Pääkäyttäjä' );
@@ -322,12 +362,16 @@ final class OrderMembershipTest extends Rytkoset_Theme_Test_Case {
 		$refunded->status = 'refunded';
 		$refunded->update_meta_data( rytkoset_theme_get_membership_awaiting_account_meta_key(), '2026-06-01 12:00:00' );
 
+		$cancelled         = clone $refunded;
+		$cancelled->status = 'cancelled';
+
 		$GLOBALS['rytkoset_test_orders'] = array(
 			1 => $processed,
 			2 => $refunded,
+			3 => $cancelled,
 		);
 
-		rytkoset_test_register_user( 31, 'valmis@rytkoset.test', 'Valmis' );
+		rytkoset_test_register_verified_user( 31, 'valmis@rytkoset.test', 'Valmis' );
 		rytkoset_theme_apply_membership_for_verified_user( 31 );
 
 		$this->assertSame( '', rytkoset_theme_get_user_membership( 31 )['type'] );
@@ -420,6 +464,30 @@ final class OrderMembershipTest extends Rytkoset_Theme_Test_Case {
 		$this->assertTrue( rytkoset_theme_user_is_active_member( 150 ) );
 		$this->assertFalse( rytkoset_theme_user_is_active_member( 151 ) );
 		$this->assertSame( 'lifetime', rytkoset_theme_get_user_membership( 150 )['type'] );
+	}
+
+	public function test_family_entitlement_can_be_granted_separately_to_a_lifetime_member(): void {
+		$GLOBALS['rytkoset_test_now'] = '2026-06-23';
+		rytkoset_test_register_verified_user( 150, 'recipient@example.test', 'Saaja' );
+		update_user_meta( 150, rytkoset_theme_get_user_membership_type_meta_key(), 'lifetime' );
+
+		$membership = array(
+			'type'    => 'family',
+			'period'  => '2026-2029',
+			'expires' => '2029-08-31',
+		);
+
+		$this->assertTrue( rytkoset_theme_apply_order_family_entitlement( 150, $membership ) );
+		$this->assertFalse( rytkoset_theme_apply_order_family_entitlement( 150, $membership ) );
+		$this->assertSame( 'lifetime', rytkoset_theme_get_user_membership( 150 )['type'] );
+		$stored = rytkoset_theme_get_user_family_membership( 150 );
+		$this->assertSame( 'family', $stored['type'] );
+		$this->assertSame( '2026-2029', $stored['period'] );
+		$this->assertSame( '2029-08-31', $stored['expires'] );
+		$this->assertSame( array(), $GLOBALS['rytkoset_test_mails'] );
+
+		$membership['type'] = 'annual';
+		$this->assertInstanceOf( WP_Error::class, rytkoset_theme_apply_order_family_entitlement( 150, $membership ) );
 	}
 
 	public function test_apply_does_not_shorten_longer_existing_membership(): void {

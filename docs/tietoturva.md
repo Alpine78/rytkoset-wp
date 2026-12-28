@@ -108,8 +108,10 @@ Osallistujalistan CSV-vienti (`Events > Participants`, `inc/event-participants-a
 
 Maksuttoman tapahtuman julkinen ilmoittautumislomake (`inc/event-registrations.php`) lähettää onnistuneesta lähetyksestä kuittisähköpostin. Ilman rajoitusta honeypotin ohittava botti voisi lähettää lomakkeen toistuvasti ja synnyttää rajattomasti kuittiviestejä (uhrin postilaatikon pommitus, isännän ~18 sähköpostia/h -rajan polttaminen) ja ilmoittautumistietueita.
 
-- **Per-IP-throttle:** rullaava ikkuna (oletus 5 lähetystä / 10 min) `REMOTE_ADDR`-osoitetta kohden, tallennettuna transienttiin. Rajan ylittävä lähetys hylätään ennen tallennusta ja sähköpostia. Tavallinen yksittäinen ilmoittautuminen ei osu rajaan. Säädettävissä suodattimilla `rytkoset_theme_event_registration_rate_limit` ja `rytkoset_theme_event_registration_rate_limit_window`.
+- **Per-IP-throttle:** rullaava ikkuna (oletus 5 lähetystä / 10 min) `REMOTE_ADDR`-osoitetta kohden, tallennettuna transienttiin. Sama yhteinen rajoitin (`rytkoset_theme_is_ip_rate_limited()`, `inc/rate-limit.php`, #737) kuin chatissa ja palautelomakkeessa, kullakin oma kiintiö: laskurin päivitys tehdään lyhyen tietokantalukon alla, ja IPv6-osoitteet niputetaan /64-etuliitteeseen. Rajan ylittävä lähetys hylätään ennen tallennusta ja sähköpostia. Tavallinen yksittäinen ilmoittautuminen ei osu rajaan. Säädettävissä suodattimilla `rytkoset_theme_event_registration_rate_limit` ja `rytkoset_theme_event_registration_rate_limit_window`.
 - **Rajoitteet:** vain `REMOTE_ADDR` (väärennettäviä forwarded-otsakkeita ei luoteta). Käänteisen proxyn takana raja kohdistuu proxyn IP:hen, mikä heikentää suojaa — tämä on palvelintason huoli. IP-kierrätys voi kiertää rajan, joten kyseessä on kevyt mitigaatio, ei tae.
+
+Yhteinen kiintiölukko yrittää ensin kerran ja tekee oletuksena enintään 20 uusintayritystä 100 ms välein. Suodatin `rytkoset_theme_rate_limit_lock_retries` ohjaa uusintojen määrää ja `rytkoset_theme_rate_limit_lock_retry_delay_us` niiden välistä odotusta mikrosekunteina. Negatiiviset suodatinarvot käsitellään nollana. PHPUnitin varatun lukon testit ohittavat uusinnat tai niiden välisen odotuksen. Chatin määräaikatesti simuloi ajan kulumisen chatin kellosuodattimella.
 
 ### Chat-rajapinnan väärinkäytön ja kuluriskin esto
 
@@ -117,9 +119,9 @@ Maksuttoman tapahtuman julkinen ilmoittautumislomake (`inc/event-registrations.p
 
 - **Nonce:** pyyntö vaatii voimassa olevan `wp_rest`-noncen (`X-WP-Nonce`-otsake). Nonce ei yksin todista, että kutsu tulee sivustolta: kirjautumattoman kävijän nonce on sama kaikille anonyymeille ja näkyy sivun lähdekoodissa (#749).
 - **Origin-tarkistus (#749):** WordPressin REST heijastaa minkä tahansa `Origin`-otsakkeen CORS-vastaukseen, joten käsittelijä hylkää itse pyynnön, jonka `Origin` ei ole oma sivusto (HTTP 403). Estää vieraan sivun ajamasta chattia kävijöidensä selaimista; ei pysäytä skriptiä, joka väärentää tai jättää otsakkeen pois.
-- **Yleinen API-kutsukatto (#749):** koko sivuston yhteinen katto Mistralille lähteville kutsuyrityksille (oletus 120 / tunti ja 500 / vuorokausi), koska IP-kohtaisen rajan voi kiertää osoitteita vaihtamalla. Ylitys → HTTP 503. Laskuri ei ole atominen (paras yritys, #737), joten kova kuukausikatto asetetaan lisäksi palveluntarjoajan hallintapaneelissa.
+- **Yleinen API-kutsukatto (#749):** koko sivuston yhteinen katto Mistralille lähteville kutsuyrityksille (oletus 120 / tunti ja 500 / vuorokausi), koska IP-kohtaisen rajan voi kiertää osoitteita vaihtamalla. Ylitys → HTTP 503. Laskurin päivitys tehdään tietokantalukon alla (#737), mutta katto rajaa vain kutsujen määrää, joten kova kuukausikatto asetetaan lisäksi palveluntarjoajan hallintapaneelissa.
 - **Pyynnön aikabudjetti (#749):** yhden pyynnön kaikki API-kutsut jakavat 40 sekunnin määräajan, jottei yksi pyyntö varaa PHP-työntekijää minuutiksi tai pidempään.
-- **Per-IP rate limit:** kiinteä ikkuna transientilla, oletus 20 viestiä / IP / tunti (`REMOTE_ADDR` vain — välityspalvelinotsakkeisiin ei luoteta; IPv6-osoitteet niputetaan /64-etuliitteeseen, #749). Ylitys → HTTP 429. Säädettävissä suodattimilla `rytkoset_theme_chat_rate_limit` / `rytkoset_theme_chat_rate_window`.
+- **Per-IP rate limit:** yhteinen rullaava ikkuna transientilla ja tietokantalukolla (#737), oletus 20 viestiä / IP / tunti (`REMOTE_ADDR` vain — välityspalvelinotsakkeisiin ei luoteta; IPv6-osoitteet niputetaan /64-etuliitteeseen, #749). Ylitys → HTTP 429. Säädettävissä suodattimilla `rytkoset_theme_chat_rate_limit` / `rytkoset_theme_chat_rate_window`.
 - **Syöte- ja vastausrajat:** viestin merkkiraja (1000), historian pituus (8 viestiä), pyynnön viestilistan enimmäispituus (100, #749) ja vastauksen `max_tokens` (800) rajaavat yhden kutsun kulua.
 - **Ylläpitäjän kytkin:** chatti voidaan sulkea kokonaan Customizerista (*Ulkoasu → Mukauta → Tukichatti*), jolloin sekä widget että REST-reitti poistuvat käytöstä.
 - **Avain ei vuoda:** API-avain luetaan vain palvelimella `wp-config.php`-vakiosta eikä koskaan päädy vasteeseen tai lokiin (paitsi tekninen virheviesti `WP_DEBUG`-tilassa, ei koskaan itse avainta).
@@ -186,6 +188,33 @@ Login-URL:n vaihtaminen on "security through obscurity" — vähentää bottilii
 - [ ] `DISALLOW_FILE_EDIT` päällä (estää teema-/plugin-editorin wp-adminissa).
 - [ ] Suolakkeet (`AUTH_KEY` ym.) kunnossa ja uniikit.
 - [ ] Tiedosto-oikeudet tarkistettu.
+
+## Tietoturvakatselmus 12/2026 (#736)
+
+Täydentää 12.11.2026 katselmuksen, joka kattoi tukichatin, jäsenyyden ja kassan, tapahtumat ja lomakkeet sekä mekaanisen grep-inventaarion. Tämä kierros kattoi kolme puuttunutta aluetta commitista `b714ef4`:
+
+1. **Sisällön pääsynhallinta ja ylläpitotyökalut:** jäsenille rajatut sivut, digilehdet, SEO-meta, tuotesynkronointi, uutiskirje, käyttäjien luetteloinnin esto, ylläpitonäkymät, `maintenance.php` ja MU-plugin.
+2. **Templaattien tulostus ja frontend-JS:** juuritason templaatit, `template-parts/`, bbPress- ja WooCommerce-ohitukset, jakopainikkeet, JSON-LD, galleria ja PhotoSwipe.
+3. **CI/CD, riippuvuudet ja testisarja:** workflowt, `composer audit`, vendoroidun PhotoSwipen versio, git-historian salaisuusskannaus, `phpcs`-hiljennykset sekä testien ja CI:n kestot.
+
+**Menetelmä:** kaksi riippumatonta läpikäyntiä (Codex alueittain ja Claude) ja jokaisen havainnon tarkistus koodista. Osa havainnoista toistettiin paikallisessa Docker-ympäristössä oikeilla HTTP-pyynnöillä, osa on todennettu vain koodista ja osa odottaa varmistusta. Koottu havaintolista katselmoitiin vielä toisella kierroksella.
+
+**Havainnot:** hyödynnettävissä olevat tai varmistusta odottavat havainnot (7 kpl) käsitellään yksityisesti, eikä niitä kuvata julkisessa repossa ennen korjausta. Julkiset jatkotiketit:
+
+| Tiketti | Aihe | Vakavuus |
+| --- | --- | --- |
+| #776 | Kehitysriippuvuuksien (PHPCS, PHPCSUtils, WPCS) julkaistut tietoturvatiedotteet; eivät päädy palvelimelle | info |
+| #777 | Workflow-oikeuksien kirjaus ja `.gitignore`-suojat | matala |
+| #778 | Lukko-odotustestien nopeutus | info |
+| #779 | `phpcs`-hiljennysten perustelut | info |
+| #780 | Rajausvalinta tukemattomilla sivupohjilla ja upotetun median julkisuus | matala |
+| #781 | Käyttäjätunnisteiden näkyvyys oEmbedissä ja salasanan palautuksessa | matala |
+
+**Yksityisesti käsiteltäviä havaintoja lukuun ottamatta tarkistetuissa kohdissa ei havaittu muita puutteita:** REST-sisällön tyhjennys, syötteet, otteet, oEmbed-ote, SEO-kuvaus, Open Graph ja JSON-LD, chatin lähderajaus, digilehden ostajan ja manuaalisen oikeuden tarkistus, tuotesynkronoinnin oikeus- ja nonce-tarkistukset sekä polkujen sallittujen listat, ylläpitonäkymien palvelinpuolen tarkistukset, `maintenance.php`, MU-plugin, JSON-LD-skriptin rajaus, hakutermin tulostus sekä workflowjen triggerit, syötteiden käyttö skripteissä, SHA-pinnaus ja salaisuuksien käsittely. Git-historian 1 062 commitia ja 397 viitettä skannattiin säännöllisillä lausekkeilla (rajallinen kattavuus): löytyi vain testiarvoja. Teeman ja `maintenance.php`:n `phpcs`-hiljennyksistä (165 + 5 kpl) yhdenkään takaa ei löytynyt turvatonta riviä.
+
+**Ei tarkistettu (estynyt, ylläpitäjä hyväksynyt kirjatuiksi rajoituksiksi 14.12.2026):** tuotannon välimuistit, tuotannon lisäosa-asetukset (Rank Math, AcyMailingin julkiset lomakkeet), tuotannon sisältörakenne, palvelimen FTPS-varmenne sekä WooCommercen hyvitysten ja oikeuksien peruutuksen ajonaikainen käytös. `composer audit` kattaa vain kehitysriippuvuudet: WordPress-core ja lisäosat eivät ole repossa.
+
+**Kestot (PHP 8.3, 1 385 testiä):** testien yhteenlaskettu aika 10,5 s, josta 10,0 s viidessä lukon aikakatkaisua odottavassa testissä (#778). Paikallinen ajo konttikäynnistyksineen 17,9 s. CI:n `php-lint`-työ 21–35 s, josta PHPUnit 5–7 s ennen #737:ää ja 14 s sen jälkeen. Asennus, lint ja PHPCS vievät kukin 2–6 s. Kestot eivät yksin osoita testejä päällekkäisiksi, eikä tarpeettomia testejä tunnistettu.
 
 ## Yhteys tietosuojaan
 

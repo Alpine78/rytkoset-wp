@@ -48,6 +48,9 @@ wp-config.php
 
 # Newsletter import packages are generated locally from versioned sources.
 /newsletters/*.zip
+# Sent letters and their images stay local; AcyMailing keeps the published copy.
+/newsletters/*/
+!/newsletters/660-pilot/
 
 # htaccess
 /.htaccess

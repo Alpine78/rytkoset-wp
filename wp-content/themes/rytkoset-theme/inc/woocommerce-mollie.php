@@ -363,7 +363,7 @@ function rytkoset_theme_end_mollie_instruction_buffer( $context, $order ) {
 		return;
 	}
 
-	echo rytkoset_theme_normalize_mollie_rf_references( $output ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+	echo rytkoset_theme_normalize_mollie_rf_references( $output ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Replays buffered order output with alphanumeric RF reference replacements.
 	rytkoset_theme_normalize_saved_mollie_payment_instructions( $order );
 }
 

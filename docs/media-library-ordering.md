@@ -19,6 +19,20 @@ nousevasti ennen renderöintiä. WordPress asettaa otsikon tiedostonimen
 perusteella latauksen yhteydessä. Lightbox (PhotoSwipe) toimii molemmilla
 kuvalähteillä automaattisesti.
 
+Lightboxin kuvateksti muodostetaan mediakirjaston tiedoista: kuvateksti (tai
+otsikko) tekstinä ja kuvaus (`post_content`) `wp_kses_post()`-suodatettuna
+([`rytkoset_theme_get_attachment_caption_html()`](../wp-content/themes/rytkoset-theme/functions.php)).
+Palvelin välittää sen kuvan yhteydessä piilotetussa
+`<template class="pswp-caption-source">`-elementissä
+([`rytkoset_theme_get_lightbox_caption_source_html()`](../wp-content/themes/rytkoset-theme/functions.php)),
+ei data-attribuutissa. [`photoswipe-init.js`](../wp-content/themes/rytkoset-theme/assets/js/photoswipe-init.js)
+lukee kuvatekstin järjestyksessä: Kuva-lohkon figuren oma template, linkin tai
+figuren `.pswp-caption-source`, `figcaption` ja lopuksi kuvan alt-teksti
+tekstiksi koodattuna. Attribuuttien arvoja ei koskaan käytetä HTML:nä, joten
+sisältöön tallennettu vanha `data-pswp-caption-html` ohitetaan. Näkyvä
+`figcaption` päivitetään mediakirjaston kuvatekstistä; kuvatekstin `$1`,
+kenoviivat ja entiteetteinä kirjoitettu teksti näkyvät sellaisinaan.
+
 Käytännössä tämä toimii oikein, kun kuvat on nimetty nollatäytetyillä juoksevilla nimillä, esimerkiksi:
 
 - `IMG_0001.jpg`

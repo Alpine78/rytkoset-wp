@@ -32,7 +32,7 @@ while ( bbp_topics() ) :
 
 		<?php /* Starter avatar */ ?>
 		<div class="topic-row__avatar" aria-hidden="true">
-			<?php echo function_exists( 'rytkoset_theme_forum_avatar' ) ? rytkoset_theme_forum_avatar( $rytkoset_starter_name, 'lg' ) : ''; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+			<?php echo function_exists( 'rytkoset_theme_forum_avatar' ) ? rytkoset_theme_forum_avatar( $rytkoset_starter_name, 'lg' ) : ''; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- The avatar helper escapes initials and uses fixed markup. ?>
 		</div>
 
 		<?php /* Title + tags + meta */ ?>
@@ -73,7 +73,7 @@ while ( bbp_topics() ) :
 
 		<?php /* Latest reply */ ?>
 		<div class="topic-row__latest">
-			<?php echo function_exists( 'rytkoset_theme_forum_avatar' ) ? rytkoset_theme_forum_avatar( $rytkoset_last_name ) : ''; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+			<?php echo function_exists( 'rytkoset_theme_forum_avatar' ) ? rytkoset_theme_forum_avatar( $rytkoset_last_name ) : ''; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- The avatar helper escapes initials and uses fixed markup. ?>
 			<div class="topic-row__latest-text">
 				<div class="topic-row__latest-name"><?php echo esc_html( $rytkoset_last_name ); ?></div>
 				<div class="topic-row__latest-time"><?php bbp_topic_last_active_time(); ?></div>

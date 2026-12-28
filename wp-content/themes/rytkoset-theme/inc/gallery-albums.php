@@ -537,11 +537,6 @@ function rytkoset_theme_render_album_gallery_block( $block_content, $block ) {
 
 			$item_style = '--ar:' . rytkoset_theme_format_css_number( $item['aspect_ratio'] );
 
-			$caption_attr = '';
-			if ( '' !== $item['caption_html'] ) {
-				$caption_attr = ' data-pswp-caption-html="' . esc_attr( $item['caption_html'] ) . '"';
-			}
-
 			$srcset_attr = '';
 			if ( '' !== $item['full_srcset'] ) {
 				$srcset_attr = ' data-pswp-srcset="' . esc_attr( $item['full_srcset'] ) . '"';
@@ -554,7 +549,6 @@ function rytkoset_theme_render_album_gallery_block( $block_content, $block ) {
 				. ' data-pswp-item-id="' . (int) $item['id'] . '"'
 				. $srcset_attr
 				. ' data-pswp-sizes="100vw"'
-				. $caption_attr
 				. ' style="' . esc_attr( $item_style ) . '"'
 				. '>';
 
@@ -578,6 +572,7 @@ function rytkoset_theme_render_album_gallery_block( $block_content, $block ) {
 				$html .= '<div class="album-gallery-flex__caption">' . wp_kses_post( $item['visible_caption_html'] ) . '</div>';
 			}
 
+			$html .= rytkoset_theme_get_lightbox_caption_source_html( $item['caption_html'] );
 			$html .= '</a>';
 		}
 

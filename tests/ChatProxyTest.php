@@ -2,8 +2,8 @@
 /**
  * Tests for inc/chat.php — the Mistral chat backend-proxy helpers (#412).
  *
- * Covers the deterministic pure/near-pure helpers (rate-limit decision,
- * message preparation/truncation, reply extraction, system prompt, config).
+ * Covers the deterministic pure/near-pure helpers (message preparation and
+ * truncation, reply extraction, system prompt, config).
  * REST rejection wiring has focused tests in ChatRequestHandlerTest; live HTTP
  * integration is validated manually against a configured environment.
  *
@@ -13,18 +13,6 @@
 declare( strict_types=1 );
 
 final class ChatProxyTest extends Rytkoset_Theme_Test_Case {
-
-	// --- rytkoset_theme_chat_rate_limit_exceeded() ---------------------------
-
-	public function test_rate_limit_not_exceeded_below_limit(): void {
-		$this->assertFalse( rytkoset_theme_chat_rate_limit_exceeded( 0, 20 ) );
-		$this->assertFalse( rytkoset_theme_chat_rate_limit_exceeded( 19, 20 ) );
-	}
-
-	public function test_rate_limit_exceeded_at_and_above_limit(): void {
-		$this->assertTrue( rytkoset_theme_chat_rate_limit_exceeded( 20, 20 ) );
-		$this->assertTrue( rytkoset_theme_chat_rate_limit_exceeded( 21, 20 ) );
-	}
 
 	// --- rytkoset_theme_chat_truncate() --------------------------------------
 

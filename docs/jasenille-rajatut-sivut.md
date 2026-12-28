@@ -46,6 +46,10 @@ liittymislinkki osoittaa jäsenyyssivulle `/sukuseura/jasenyys`.
 Rajatun sivun sisältö ei vuoda templaten lukutarkistuksen ohi (sama
 tarkistuslista kuin digilehdillä, `#381`):
 
+- **Muut sivupohjat** (`the_content`, #780): jos sivu ei käytä `page.php`-pohjaa,
+  sen teksti korvataan lukkomerkinnällä. Tämä koskee esimerkiksi `/blogi/`-sivua.
+- **Kaupan etusivu** (`woocommerce_archive_description`, #780): WooCommerce lukee
+  sivun tekstin suoraan, joten kuvaus korvataan lukkomerkinnällä erikseen.
 - **REST** (`rest_prepare_page`) tyhjentää `content`- ja `excerpt`-kentät
   ei-oikeutetulle. `show_in_rest` pysyy päällä, joten lohkoeditori toimii
   muokkausoikeudellisille.
@@ -57,7 +61,8 @@ tarkistuslista kuin digilehdillä, `#381`):
   suojatusta sisällöstä (`inc/seo-meta.php`:
   `rytkoset_theme_content_is_access_restricted()` + Rank Math -suodattimet
   `rank_math/frontend/description` ja `rank_math/json_ld`). Sama suoja kattaa myös
-  digilehdet (#381).
+  digilehdet (#381). Rank Mathin FAQ- ja HowTo-lohkojen rakennetieto jätetään pois
+  rajatulta sivulta (`rank_math/schema/block/before_filter`, #780).
 
 Käsin asetettu sivun ote säilyy tarkoituksellisena julkisena teaserina; vain
 sisällöstä generoituva ote suodatetaan.
@@ -81,7 +86,19 @@ Tässä toteutuksessa **ei** ole:
 - jäsenhintoja tai kuponkeja
 - rajausta muille sisältötyypeille kuin tavallisille sivuille (`page`)
 
-Rajatun sivun tulee käyttää teeman yleistä sivupohjaa
-([`page.php`](../wp-content/themes/rytkoset-theme/page.php)). Mukautetut
-sivupohjat eivät näytä lukituskehotetta, vaikka REST/syöte/haku-suojat ovatkin
-silloinkin voimassa.
+## Mikä jää julkiseksi
+
+Rajaus koskee sivun omaa tekstiä. Nämä näkyvät kaikille:
+
+- **Upotetut kuvat ja liitteet.** Tiedosto on julkinen osoitteessaan
+  (`/wp-content/uploads/...`), ja se voi näkyä myös median REST-rajapinnassa,
+  vaikka sivu on rajattu. Älä upota rajatulle sivulle luottamuksellisia kuvia,
+  PDF-tiedostoja tai muita liitteitä.
+- **Artikkelikuva, otsikko ja käsin kirjoitettu ote.**
+- **Sivupohjan muu sisältö.** `/blogi/`-sivulla rajautuu vain johdantoteksti ja
+  kaupan etusivulla vain kuvaus. Kirjoitukset ja tuotteet näkyvät edelleen.
+
+Täysi kirjautumis- ja liittymiskehote näkyy vain teeman yleisellä sivupohjalla
+([`page.php`](../wp-content/themes/rytkoset-theme/page.php)). Muilla pohjilla
+tekstin tilalla on lyhyt lukkomerkintä. Uuden sivupohjan pitää tulostaa sivun
+teksti `the_content()`-funktiolla, jotta suojaus toimii.

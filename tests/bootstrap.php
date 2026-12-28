@@ -36,6 +36,7 @@ $GLOBALS['rytkoset_test_current_user'] = 0;       // get_current_user_id()
 $GLOBALS['rytkoset_test_contact_email'] = 'yhteys@rytkoset.test';
 $GLOBALS['rytkoset_test_privacy_url']   = 'https://rytkoset.test/tietosuoja/';
 $GLOBALS['rytkoset_test_post_meta']    = array(); // [post_id][key] => value
+$GLOBALS['rytkoset_test_meta_write_failures'] = array(); // [post_id][key] => true: writes to this meta fail
 $GLOBALS['rytkoset_test_object_terms'] = array(); // [post_id][taxonomy] => term slugs
 $GLOBALS['rytkoset_test_products']     = array(); // [product_id] => WC_Product
 $GLOBALS['rytkoset_test_orders']       = array(); // [order_id] => WC_Order (wc_get_order)
@@ -47,11 +48,14 @@ $GLOBALS['rytkoset_test_current_post'] = 0;       // get_post() with no argument
 $GLOBALS['rytkoset_test_options']      = array(); // [option] => value (get_option/update_option)
 $GLOBALS['rytkoset_test_roles']        = array(); // [role slug] => WP_Role (get_role)
 $GLOBALS['rytkoset_test_transients']   = array(); // [transient] => value
+$GLOBALS['rytkoset_test_option_write_failures'] = array(); // option/transient names whose writes fail
+$GLOBALS['rytkoset_test_option_writes'] = array(); // option names passed to update_option()
 $GLOBALS['rytkoset_test_next_post_id'] = 1000;    // auto-increment ID for wp_insert_post()
 $GLOBALS['rytkoset_test_redirects']    = array(); // captured wp_safe_redirect() calls
 $GLOBALS['rytkoset_test_locale']       = 'fi_FI'; // determine_locale()/get_locale()
 $GLOBALS['rytkoset_test_is_admin']     = false;   // is_admin()
 $GLOBALS['rytkoset_test_is_singular']  = false;   // is_singular()
+$GLOBALS['rytkoset_test_attachment_image_src'] = array(); // [attachment_id] => [url, width, height]
 $GLOBALS['rytkoset_test_queried_id']   = 0;       // get_queried_object_id()
 $GLOBALS['rytkoset_test_has_excerpt']  = array(); // [post_id] => bool (has_excerpt())
 $GLOBALS['rytkoset_test_wc_notices']   = array(); // ["type:message"] => true (wc_has_notice())
@@ -85,6 +89,7 @@ function rytkoset_test_reset(): void {
 	$GLOBALS['rytkoset_test_current_user']  = 0;
 	$GLOBALS['rytkoset_test_privacy_url']   = 'https://rytkoset.test/tietosuoja/';
 	$GLOBALS['rytkoset_test_post_meta']     = array();
+	$GLOBALS['rytkoset_test_meta_write_failures'] = array();
 	$GLOBALS['rytkoset_test_object_terms']  = array();
 	$GLOBALS['rytkoset_test_products']      = array();
 	$GLOBALS['rytkoset_test_orders']        = array();
@@ -96,17 +101,21 @@ function rytkoset_test_reset(): void {
 	$GLOBALS['rytkoset_test_options']       = array();
 	$GLOBALS['rytkoset_test_roles']         = array();
 	$GLOBALS['rytkoset_test_transients']    = array();
+	$GLOBALS['rytkoset_test_option_write_failures'] = array();
+	$GLOBALS['rytkoset_test_option_writes'] = array();
 	$GLOBALS['rytkoset_test_next_post_id']  = 1000;
 	$GLOBALS['rytkoset_test_redirects']     = array();
 	$GLOBALS['rytkoset_test_locale']        = 'fi_FI';
 	$GLOBALS['rytkoset_test_is_admin']      = false;
 	$GLOBALS['rytkoset_test_is_singular']   = false;
+	$GLOBALS['rytkoset_test_attachment_image_src'] = array();
 	$GLOBALS['rytkoset_test_queried_id']    = 0;
 	$GLOBALS['rytkoset_test_has_excerpt']   = array();
 	$GLOBALS['rytkoset_test_wc_notices']    = array();
 	$GLOBALS['rytkoset_test_wc']            = new Rytkoset_Test_WC();
 	WC_Admin_Meta_Boxes::$errors             = array();
 	$GLOBALS['rytkoset_test_contact_email'] = 'yhteys@rytkoset.test';
+	$GLOBALS['rytkoset_test_environment_type'] = 'production';
 	$GLOBALS['rytkoset_test_flush_rewrite_rules_count'] = 0;
 	$GLOBALS['rytkoset_test_cron_events']   = array();
 	$GLOBALS['rytkoset_test_dashboard_widgets'] = array();
@@ -606,7 +615,14 @@ class WC_Order {
 		unset( $this->meta[ $key ] );
 	}
 
+	/** When true, save() throws like a failing data store. */
+	public bool $fail_save = false;
+
 	public function save(): void {
+		if ( $this->fail_save ) {
+			throw new Exception( 'Order could not be saved.' );
+		}
+
 		++$this->save_count;
 	}
 
@@ -891,6 +907,10 @@ class Rytkoset_Test_WPDB {
 		}
 
 		return 0;
+	}
+
+	public function esc_like( string $text ): string {
+		return addcslashes( $text, '_%\\' );
 	}
 
 	public function update( string $table, array $data, array $where, array $format = array(), array $where_format = array() ): int {
@@ -1327,6 +1347,10 @@ function __return_zero(): int {
 	return 0;
 }
 
+function wp_hash( $data, $scheme = 'auth', $algo = 'md5' ): string {
+	return hash_hmac( $algo, (string) $data, 'rytkoset-test-salt-' . $scheme );
+}
+
 function wp_cache_delete( $key, $group = '' ): bool {
 	return true;
 }
@@ -1336,6 +1360,10 @@ function get_transient( $transient ) {
 }
 
 function set_transient( $transient, $value, $expiration = 0 ): bool {
+	if ( in_array( (string) $transient, $GLOBALS['rytkoset_test_option_write_failures'], true ) ) {
+		return false;
+	}
+
 	$GLOBALS['rytkoset_test_transients'][ (string) $transient ] = $value;
 
 	return true;
@@ -1508,12 +1536,20 @@ function get_post_meta( $post_id, $key = '', $single = false ) {
 }
 
 function update_post_meta( $post_id, $key, $value ): bool {
+	if ( ! empty( $GLOBALS['rytkoset_test_meta_write_failures'][ (int) $post_id ][ $key ] ) ) {
+		return false;
+	}
+
 	$GLOBALS['rytkoset_test_post_meta'][ (int) $post_id ][ $key ] = $value;
 
 	return true;
 }
 
 function delete_post_meta( $post_id, $key ): bool {
+	if ( ! empty( $GLOBALS['rytkoset_test_meta_write_failures'][ (int) $post_id ][ $key ] ) ) {
+		return false;
+	}
+
 	unset( $GLOBALS['rytkoset_test_post_meta'][ (int) $post_id ][ $key ] );
 
 	return true;
@@ -1731,14 +1767,21 @@ function wc_get_order( $order_id ) {
 }
 
 /**
- * Minimal wc_get_orders(): supports billing_email (case-insensitive), status and limit
- * against the rytkoset_test_orders registry. Enough for the #518 registration-time
- * membership order lookup.
+ * Minimal wc_get_orders() against the rytkoset_test_orders registry.
  */
 function wc_get_orders( $args = array() ) {
+	$args    = apply_filters( 'woocommerce_order_query_args', $args );
 	$matches = array();
 
 	foreach ( $GLOBALS['rytkoset_test_orders'] as $order ) {
+		if ( ! empty( $args['post__in'] ) && ! in_array( $order->get_id(), $args['post__in'], true ) ) {
+			continue;
+		}
+
+		if ( ! empty( $args['exclude'] ) && in_array( $order->get_id(), array_map( 'intval', (array) $args['exclude'] ), true ) ) {
+			continue;
+		}
+
 		if ( isset( $args['billing_email'] )
 			&& 0 !== strcasecmp( $order->get_billing_email(), (string) $args['billing_email'] ) ) {
 			continue;
@@ -1750,18 +1793,48 @@ function wc_get_orders( $args = array() ) {
 
 		if ( isset( $args['meta_query'] ) && is_array( $args['meta_query'] ) ) {
 			$meta_matches = true;
+			$any_equal    = false;
+			$has_equal    = false;
 
 			foreach ( $args['meta_query'] as $clause ) {
 				if ( ! is_array( $clause ) || empty( $clause['key'] ) ) {
 					continue;
 				}
 
+				$compare = strtoupper( (string) ( $clause['compare'] ?? '=' ) );
+
+				// A key list behaves like WooCommerce's `meta_key IN (...)`: any listed key may match.
+				if ( is_array( $clause['key'] ) ) {
+					$clause_match = false;
+
+					foreach ( $clause['key'] as $meta_key ) {
+						$clause_match = $clause_match || 0 === strcasecmp( (string) $order->get_meta( (string) $meta_key, true ), (string) ( $clause['value'] ?? '' ) );
+					}
+
+					if ( ! $clause_match ) {
+						$meta_matches = false;
+						break;
+					}
+
+					continue;
+				}
+
 				$value = $order->get_meta( (string) $clause['key'], true );
 
-				if ( 'EXISTS' === strtoupper( (string) ( $clause['compare'] ?? '=' ) ) && '' === (string) $value ) {
+				if ( 'EXISTS' === $compare && '' === (string) $value ) {
 					$meta_matches = false;
 					break;
 				}
+
+				// Equality clauses, compared case-insensitively like MySQL's default collation.
+				if ( '=' === $compare && array_key_exists( 'value', $clause ) ) {
+					$has_equal = true;
+					$any_equal = $any_equal || 0 === strcasecmp( (string) $value, (string) $clause['value'] );
+				}
+			}
+
+			if ( $meta_matches && $has_equal && ! $any_equal ) {
+				$meta_matches = false;
 			}
 
 			if ( ! $meta_matches ) {
@@ -1770,6 +1843,16 @@ function wc_get_orders( $args = array() ) {
 		}
 
 		$matches[] = $order;
+	}
+
+	if ( 'ID' === ( $args['orderby'] ?? '' ) ) {
+		$direction = 'DESC' === strtoupper( (string) ( $args['order'] ?? 'DESC' ) ) ? -1 : 1;
+		usort(
+			$matches,
+			static function ( $a, $b ) use ( $direction ) {
+				return $direction * ( $a->get_id() <=> $b->get_id() );
+			}
+		);
 	}
 
 	if ( isset( $args['limit'] ) && (int) $args['limit'] > 0 ) {
@@ -1865,7 +1948,15 @@ function get_posts( $args = array() ) {
 		$matches[] = $post;
 	}
 
-	if ( 'date' === ( $args['orderby'] ?? '' ) ) {
+	if ( 'ID' === ( $args['orderby'] ?? '' ) ) {
+		$id_order = 'ASC' === strtoupper( (string) ( $args['order'] ?? 'DESC' ) ) ? 1 : -1;
+		usort(
+			$matches,
+			static function ( WP_Post $a, WP_Post $b ) use ( $id_order ) {
+				return $id_order * ( $a->ID <=> $b->ID );
+			}
+		);
+	} elseif ( 'date' === ( $args['orderby'] ?? '' ) ) {
 		$order = 'ASC' === strtoupper( (string) ( $args['order'] ?? 'DESC' ) ) ? 1 : -1;
 
 		usort(
@@ -1973,6 +2064,12 @@ function get_option( $option, $default_value = false ) {
 }
 
 function update_option( $option, $value, $autoload = null ): bool {
+	$GLOBALS['rytkoset_test_option_writes'][] = (string) $option;
+
+	if ( in_array( (string) $option, $GLOBALS['rytkoset_test_option_write_failures'], true ) ) {
+		return false;
+	}
+
 	$GLOBALS['rytkoset_test_options'][ $option ] = $value;
 
 	return true;
@@ -2153,6 +2250,10 @@ function wp_lostpassword_url( $redirect = '' ): string {
 	return home_url( '/wp-login.php?action=lostpassword' ) . ( '' !== $redirect ? '&redirect_to=' . rawurlencode( $redirect ) : '' );
 }
 
+function wp_get_environment_type(): string {
+	return (string) ( $GLOBALS['rytkoset_test_environment_type'] ?? 'production' );
+}
+
 function home_url( $path = '' ) {
 	return 'https://rytkoset.test' . $path;
 }
@@ -2167,6 +2268,23 @@ function admin_url( $path = '', $scheme = 'admin' ) {
 
 function wp_get_attachment_caption( $attachment_id ) {
 	return (string) get_post_meta( (int) $attachment_id, '_wp_attachment_caption', true );
+}
+
+// Image sources for the album gallery renderer; every size returns the registered source.
+function wp_get_attachment_image_src( $attachment_id, $size = 'thumbnail' ) {
+	$src = $GLOBALS['rytkoset_test_attachment_image_src'][ (int) $attachment_id ] ?? null;
+
+	return is_array( $src ) ? $src : false;
+}
+
+function wp_get_attachment_image_srcset( $attachment_id, $size = 'medium' ) {
+	return false;
+}
+
+function post_password_required( $post = null ): bool {
+	$post = get_post( $post );
+
+	return $post instanceof WP_Post && '' !== $post->post_password;
 }
 
 function get_post_field( $field, $post = 0 ) {

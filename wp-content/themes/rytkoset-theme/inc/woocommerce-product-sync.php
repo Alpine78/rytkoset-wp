@@ -2292,10 +2292,10 @@ function rytkoset_theme_product_sync_protect_dir( $dir ) {
 		if ( file_exists( $path ) ) {
 			continue;
 		}
-		$handle = @fopen( $path, 'wb' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+		$handle = @fopen( $path, 'wb' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Best-effort creation of a fixed-name protection file.
 		if ( $handle ) {
-			fwrite( $handle, $content ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
-			fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+			fwrite( $handle, $content ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Writes fixed protection content to the local file handle.
+			fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Closes the local protection file handle.
 		}
 	}
 }

@@ -30,7 +30,7 @@ function rytkoset_theme_get_event_free_participants( $event_id, $status_filter =
 		'posts_per_page' => -1,
 		'orderby'        => 'date',
 		'order'          => 'DESC',
-		// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+		// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Registration posts store their event association in post meta.
 		'meta_query'     => array(
 			array(
 				'key'   => $meta_keys['event_id'],
@@ -91,44 +91,67 @@ function rytkoset_theme_get_event_free_participants( $event_id, $status_filter =
 }
 
 /**
- * Returns all supported-status WooCommerce orders, fetched once per request.
+ * Returns supported-status WooCommerce orders for one event product.
  *
- * `rytkoset_theme_get_event_paid_participants()` is called once per event, and
- * the "all events" participants/messaging/CSV views iterate every event. Without
- * caching that is O(events × all orders): each call re-queries and re-hydrates
- * the full order set. A request-level static cache fetches the orders once and
- * lets each event filter the in-memory list, removing the repeated query.
- *
+ * The line-item tables are shared by HPOS and legacy order storage. Find
+ * matching IDs there, then let WooCommerce handle statuses and ordering.
+ * @param int  $product_id Linked WooCommerce product or variation ID.
+ * @param bool $refresh    Whether to bypass the request's order cache.
  * @return WC_Order[]
  */
-function rytkoset_theme_get_cached_paid_orders() {
-	static $orders = null;
+function rytkoset_theme_get_event_product_orders( $product_id, $refresh = false ) {
+	static $orders_by_product = array();
 
-	if ( null !== $orders ) {
-		return $orders;
+	if ( ! $refresh && isset( $orders_by_product[ $product_id ] ) ) {
+		return $orders_by_product[ $product_id ];
 	}
 
-	if ( ! function_exists( 'wc_get_orders' ) ) {
-		$orders = array();
+	global $wpdb;
 
-		return $orders;
+	$order_items    = $wpdb->prefix . 'woocommerce_order_items';
+	$order_itemmeta = $wpdb->prefix . 'woocommerce_order_itemmeta';
+
+	// Match stored IDs for deleted products too. Also include variations
+	// currently under this product, as the row builder checks their parent.
+	// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- WooCommerce has no line-item product argument. The table names use trusted prefixes and the results are cached for this request.
+	$order_ids = $wpdb->get_col(
+		$wpdb->prepare(
+			"SELECT DISTINCT items.order_id
+			FROM {$order_items} AS items
+			INNER JOIN {$order_itemmeta} AS reference ON reference.order_item_id = items.order_item_id
+			WHERE items.order_item_type = 'line_item'
+				AND reference.meta_key IN ( '_product_id', '_variation_id' )
+				AND ( reference.meta_value = %d OR reference.meta_value IN (
+					SELECT ID FROM {$wpdb->posts}
+					WHERE post_type = 'product_variation' AND post_parent = %d
+				) )",
+			$product_id,
+			$product_id
+		)
+	);
+	// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+
+	if ( empty( $order_ids ) ) {
+		// WooCommerce treats an empty post__in as no restriction.
+		$orders_by_product[ $product_id ] = array();
+
+		return array();
 	}
 
 	$orders = wc_get_orders(
 		array(
-			'limit'   => -1,
-			'orderby' => 'date',
-			'order'   => 'DESC',
-			'return'  => 'objects',
-			'status'  => rytkoset_theme_get_supported_order_statuses(),
+			'post__in' => array_map( 'intval', $order_ids ),
+			'limit'    => -1,
+			'orderby'  => 'date',
+			'order'    => 'DESC',
+			'return'   => 'objects',
+			'status'   => rytkoset_theme_get_supported_order_statuses(),
 		)
 	);
 
-	if ( ! is_array( $orders ) ) {
-		$orders = array();
-	}
+	$orders_by_product[ $product_id ] = is_array( $orders ) ? $orders : array();
 
-	return $orders;
+	return $orders_by_product[ $product_id ];
 }
 
 /**
@@ -139,23 +162,24 @@ function rytkoset_theme_get_cached_paid_orders() {
  * for other paid events the order's billing contact is used as a single
  * participant per ordered quantity.
  *
- * @param int $event_id Event post ID.
+ * @param int  $event_id       Event post ID.
+ * @param bool $refresh_orders Whether to bypass the request's order cache.
  * @return array
  */
-function rytkoset_theme_get_event_paid_participants( $event_id ) {
+function rytkoset_theme_get_event_paid_participants( $event_id, $refresh_orders = false ) {
 	$event_id = absint( $event_id );
 
 	if ( $event_id <= 0 || ! function_exists( 'wc_get_orders' ) ) {
 		return array();
 	}
 
-	$product_id = (int) get_post_meta( $event_id, '_rytkoset_event_product_id', true );
+	$product_id = (int) get_post_meta( $event_id, rytkoset_theme_get_event_product_meta_key(), true );
 
 	if ( $product_id <= 0 ) {
 		return array();
 	}
 
-	$orders = rytkoset_theme_get_cached_paid_orders();
+	$orders = rytkoset_theme_get_event_product_orders( $product_id, $refresh_orders );
 
 	$rows = array();
 
@@ -273,9 +297,10 @@ function rytkoset_theme_get_event_paid_participants( $event_id ) {
  * @param int    $event_id      Event post ID.
  * @param string $status_filter Optional status filter.
  *                              Accepts a free registration status, 'paid' or '' for all.
+ * @param bool   $refresh_orders Whether to bypass the request's order cache.
  * @return array
  */
-function rytkoset_theme_get_event_participants( $event_id, $status_filter = '' ) {
+function rytkoset_theme_get_event_participants( $event_id, $status_filter = '', $refresh_orders = false ) {
 	$event_id = absint( $event_id );
 
 	if ( $event_id <= 0 ) {
@@ -292,7 +317,7 @@ function rytkoset_theme_get_event_participants( $event_id, $status_filter = '' )
 	$statuses = rytkoset_theme_get_event_registration_statuses();
 
 	if ( '' === $status_filter || 'paid' === $status_filter ) {
-		$rows = array_merge( $rows, rytkoset_theme_get_event_paid_participants( $event_id ) );
+		$rows = array_merge( $rows, rytkoset_theme_get_event_paid_participants( $event_id, $refresh_orders ) );
 	}
 
 	if ( '' !== $status_filter && isset( $statuses[ $status_filter ] ) ) {
@@ -312,10 +337,11 @@ function rytkoset_theme_get_event_participants( $event_id, $status_filter = '' )
 /**
  * Returns aggregated participant rows across all events.
  *
- * @param string $status_filter Optional status filter.
+ * @param string $status_filter  Optional status filter.
+ * @param bool   $refresh_orders Whether to bypass the request's order cache.
  * @return array
  */
-function rytkoset_theme_get_all_events_participants( $status_filter = '' ) {
+function rytkoset_theme_get_all_events_participants( $status_filter = '', $refresh_orders = false ) {
 	$events = get_posts(
 		array(
 			'post_type'      => 'rytkoset_event',
@@ -332,7 +358,7 @@ function rytkoset_theme_get_all_events_participants( $status_filter = '' ) {
 	}
 
 	foreach ( $events as $event_id ) {
-		$rows = array_merge( $rows, rytkoset_theme_get_event_participants( (int) $event_id, $status_filter ) );
+		$rows = array_merge( $rows, rytkoset_theme_get_event_participants( (int) $event_id, $status_filter, $refresh_orders ) );
 	}
 
 	return $rows;
@@ -428,7 +454,7 @@ function rytkoset_theme_get_event_participants_admin_events() {
 			'post_status'              => array( 'publish', 'future', 'draft', 'private' ),
 			'posts_per_page'           => -1,
 			'orderby'                  => 'meta_value',
-			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- The admin event selector sorts by the date stored in post meta.
 							'meta_key' => '_rytkoset_event_date',
 			'order'                    => 'DESC',
 		)

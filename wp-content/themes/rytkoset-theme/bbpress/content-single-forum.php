@@ -87,7 +87,7 @@ $rytkoset_desc     = wp_strip_all_tags( (string) bbp_get_forum_content( $rytkose
 	</div>
 
 	<?php /* Filter chips — active state derived from current URL */ ?>
-	<?php $rytkoset_active_tag = isset( $_GET['topic-tag'] ) ? sanitize_key( $_GET['topic-tag'] ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended ?>
+	<?php $rytkoset_active_tag = isset( $_GET['topic-tag'] ) ? sanitize_key( $_GET['topic-tag'] ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only topic filter with a sanitized tag. ?>
 	<div class="topic-toolbar">
 		<div class="filter-chips" role="group" aria-label="<?php esc_attr_e( 'Suodata aiheita', 'rytkoset-theme' ); ?>">
 			<a href="<?php bbp_forum_permalink(); ?>" class="filter-chips__btn<?php echo '' === $rytkoset_active_tag ? ' is-active' : ''; ?>" <?php echo '' === $rytkoset_active_tag ? 'aria-current="true"' : ''; ?>><?php esc_html_e( 'Kaikki', 'rytkoset-theme' ); ?></a>

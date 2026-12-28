@@ -41,6 +41,12 @@ Toimitustavat:
 
 Postitus rajataan tässä vaiheessa Suomeen. Nouto tarkoittaa käytännössä tapahtumanoutoa tai erikseen sovittua luovutusta, ei jatkuvaa myymälänoutoa.
 
+### Lähetys lahjaksi
+
+Ostaja voi postittaa fyysisen tuotteen suoraan lahjansaajalle Suomessa. Kassalla
+ostaja antaa omat yhteys- ja laskutustietonsa sekä lahjansaajan nimen ja
+osoitteen toimitustiedoissa. Ostaja valitsee toimitustavaksi **Postitus**.
+
 Kiinteä `5,90 €` on väliaikainen MVP-postikulu pienille painotuotteille. Hinta pitää tarkistaa ennen oikeiden tuotteiden julkaisua.
 
 Postitettavan tuotteen käsittelyaika on **1–3 arkipäivää**. Postin arvioitu kuljetusaika lähettämisestä on **2–5 arkipäivää**, joten tilauksesta toimitukseen on normaalisti hyvä varata yhteensä noin **3–8 arkipäivää**. Viiveestä ilmoitetaan asiakkaalle.

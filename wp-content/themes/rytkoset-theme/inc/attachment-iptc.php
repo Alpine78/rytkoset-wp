@@ -34,7 +34,7 @@ function rytkoset_theme_get_image_iptc_text_fields( $file ) {
 		$iptc = iptcparse( $info['APP13'] );
 	} else {
 		// Silencing notice and warning is intentional, same as WordPress core.
-		$iptc = @iptcparse( $info['APP13'] ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		$iptc = @iptcparse( $info['APP13'] ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Keeps IPTC warnings quiet when debug is off or core tests are running.
 	}
 
 	if ( ! is_array( $iptc ) ) {

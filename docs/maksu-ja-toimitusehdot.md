@@ -122,19 +122,20 @@ kassalla ennen maksamista.
 
 ## Maksutavat
 
-Käytettävissä olevat maksutavat näkyvät kassalla ja Visma Payn maksusivulla.
+Käytettävissä olevat Visma Payn maksutavat näkyvät kassalla.
 Tilaus käsitellään, kun maksu on vastaanotettu tai vahvistettu.
 
 ## Maksupalvelutarjoaja
 
 Maksut välittää Visma Pay (Visma Payments Oy, Y-tunnus 2486559-4).
 Visma Payments Oy:llä on Finanssivalvonnan myöntämä maksulaitostoimilupa.
-Kassalta siirrytään Visma Payn maksusivulle. Tiliotteella tai
-korttilaskulla maksun saajana voi näkyä Visma Payments Oy.
+Kun valitset Visma Payn maksutavan, kassa ohjaa sinut vahvistamaan maksun.
+Tiliotteella tai korttilaskulla maksun saajana voi näkyä Visma Payments Oy.
 
-Tilauksesta, toimituksesta ja hyvityksistä vastaa Rytkösten sukuseura ry.
-Jos sinulla on kysyttävää tilauksesta, ota ensisijaisesti yhteyttä
-verkkokauppaan.
+Kauppa syntyy verkkokaupan asiakkaan ja verkkokaupan välille.
+Verkkokaupan vastuulla ovat kaikki kauppaan liittyvät velvoitteet.
+Tuotteisiin tai palveluihin liittyvissä kysymyksissä ja reklamaatioissa
+pyydämme ensisijaisesti ottamaan suoraan yhteyttä kauppiaaseen.
 
 Visma Payments Oy, Brahenkatu 4, 53100 Lappeenranta
 

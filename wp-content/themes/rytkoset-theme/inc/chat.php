@@ -1003,7 +1003,7 @@ if ( ! function_exists( 'rytkoset_theme_chat_handle_request' ) ) {
 
 		// 3. Rate limit (IP-pohjainen, kustannussuoja).
 		$limit = rytkoset_theme_chat_get_rate_limit();
-		if ( rytkoset_theme_chat_register_rate_limit_hit( rytkoset_theme_chat_get_client_ip(), $limit ) ) {
+		if ( rytkoset_theme_chat_register_rate_limit_hit( rytkoset_theme_get_client_ip(), $limit ) ) {
 			return new WP_Error(
 				'rytkoset_chat_rate_limited',
 				__( 'Liikaa viestejä lyhyessä ajassa. Yritä hetken kuluttua uudelleen.', 'rytkoset-theme' ),
@@ -1161,6 +1161,17 @@ if ( ! function_exists( 'rytkoset_theme_chat_handle_request' ) ) {
 			// Time budget (#749): a further call is made only while enough of
 			// the request's deadline remains, and may use no more than that.
 			$timeout = rytkoset_theme_chat_get_upstream_timeout( $deadline, rytkoset_theme_chat_get_current_time() );
+
+			// Site-wide cap (#749): every attempted upstream call is reserved
+			// here, so replies answered without the provider never consume it.
+			// The reservation re-checks the deadline under its lock (#737).
+			$reserved = $timeout > 0 && rytkoset_theme_chat_reserve_upstream_call( $deadline );
+
+			// The reservation may have waited for its lock: measure again.
+			if ( $timeout > 0 ) {
+				$timeout = rytkoset_theme_chat_get_upstream_timeout( $deadline, rytkoset_theme_chat_get_current_time() );
+			}
+
 			if ( $timeout <= 0 ) {
 				rytkoset_theme_chat_log_error( 'Request time budget exhausted before the next upstream call.' );
 				rytkoset_theme_chat_record_error_stat( 'time_budget' );
@@ -1168,9 +1179,7 @@ if ( ! function_exists( 'rytkoset_theme_chat_handle_request' ) ) {
 				return rytkoset_theme_chat_upstream_error();
 			}
 
-			// Site-wide cap (#749): every attempted upstream call is reserved
-			// here, so replies answered without the provider never consume it.
-			if ( ! rytkoset_theme_chat_reserve_upstream_call() ) {
+			if ( ! $reserved ) {
 				rytkoset_theme_chat_log_error( 'Site-wide upstream call cap reached.' );
 
 				return rytkoset_theme_chat_busy_error();
@@ -1976,109 +1985,29 @@ if ( ! function_exists( 'rytkoset_theme_chat_truncate' ) ) {
 }
 
 /**
- * Kertoo, onko rate limit ylittynyt annetulla laskurin arvolla.
+ * Records one chat request in the IP's rate limit and reports whether it is over.
  *
- * Puhdas päätösfunktio (testattava): tosi kun jo tehtyjen pyyntöjen määrä on
- * saavuttanut rajan.
+ * Uses the shared rolling per-IP throttle (#737): at most `$limit` requests in
+ * any trailing window (`rytkoset_theme_chat_rate_window`, default one hour,
+ * at least 60 s). An empty or invalid IP shares the "unknown" bucket. Refused
+ * requests are not counted but bump the admin rate limit statistic.
  *
- * @param int $count Ikkunassa jo tehdyt pyynnöt.
- * @param int $limit Sallittu enimmäismäärä.
- * @return bool
- */
-if ( ! function_exists( 'rytkoset_theme_chat_rate_limit_exceeded' ) ) {
-	function rytkoset_theme_chat_rate_limit_exceeded( $count, $limit ) {
-		return (int) $count >= (int) $limit;
-	}
-}
-
-/**
- * Kirjaa yhden pyynnön IP:n rate limit -laskuriin ja kertoo, ylittyikö raja.
- *
- * Kiinteä ikkuna transientilla: ensimmäinen pyyntö avaa ikkunan, seuraavat
- * kasvattavat laskuria ja säilyttävät alkuperäisen umpeutumisajan.
- *
- * @param string $ip    Asiakkaan IP.
- * @param int    $limit Sallittu enimmäismäärä ikkunassa.
- * @return bool True, jos raja on ylittynyt (pyyntö tulisi hylätä).
+ * @param string $ip    Client IP.
+ * @param int    $limit Requests allowed per window.
+ * @return bool True when the limit is exceeded (the request should be refused).
  */
 if ( ! function_exists( 'rytkoset_theme_chat_register_rate_limit_hit' ) ) {
 	function rytkoset_theme_chat_register_rate_limit_hit( $ip, $limit ) {
 		$window = (int) apply_filters( 'rytkoset_theme_chat_rate_window', HOUR_IN_SECONDS );
 		$window = max( 60, $window );
-		$key    = 'rytkoset_chat_rl_' . md5( rytkoset_theme_chat_normalize_rate_limit_ip( $ip ) );
-		$now    = time();
 
-		$record = get_transient( $key );
-		if ( ! is_array( $record ) || ! isset( $record['count'], $record['start'] ) ) {
-			set_transient(
-				$key,
-				array(
-					'count' => 1,
-					'start' => $now,
-				),
-				$window
-			);
+		$exceeded = rytkoset_theme_is_ip_rate_limited( 'chat_rl', $ip, max( 1, (int) $limit ), $window );
 
-			$exceeded = rytkoset_theme_chat_rate_limit_exceeded( 0, $limit );
-			if ( $exceeded ) {
-				rytkoset_theme_chat_record_rate_limit_hit_stat();
-			}
-
-			return $exceeded;
-		}
-
-		if ( rytkoset_theme_chat_rate_limit_exceeded( (int) $record['count'], $limit ) ) {
+		if ( $exceeded ) {
 			rytkoset_theme_chat_record_rate_limit_hit_stat();
-			return true;
 		}
 
-		$record['count'] = (int) $record['count'] + 1;
-		$remaining       = max( 1, $window - ( $now - (int) $record['start'] ) );
-		set_transient( $key, $record, $remaining );
-
-		return false;
-	}
-}
-
-/**
- * Normalizes a client address into its rate-limit bucket (#749).
- *
- * An IPv6 subscriber normally controls a whole /64, so rotating inside it must
- * not yield a fresh quota: IPv6 addresses collapse to their /64 prefix. IPv4
- * addresses are returned unchanged (existing buckets stay valid), and an
- * IPv4-mapped IPv6 address shares the bucket of the IPv4 address it carries.
- * Anything unparsable lands in one shared "unknown" bucket.
- *
- * @param string $ip Client address.
- * @return string Bucket identifier (never stored unhashed).
- */
-if ( ! function_exists( 'rytkoset_theme_chat_normalize_rate_limit_ip' ) ) {
-	function rytkoset_theme_chat_normalize_rate_limit_ip( $ip ) {
-		$ip = is_string( $ip ) ? trim( $ip ) : '';
-
-		if ( filter_var( $ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4 ) ) {
-			return $ip;
-		}
-
-		if ( ! filter_var( $ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6 ) ) {
-			return 'unknown';
-		}
-
-		$packed = inet_pton( $ip );
-		if ( false === $packed || 16 !== strlen( $packed ) ) {
-			return 'unknown';
-		}
-
-		// ::ffff:a.b.c.d is an IPv4 client seen through a dual-stack socket.
-		if ( 0 === strncmp( $packed, "\0\0\0\0\0\0\0\0\0\0\xff\xff", 12 ) ) {
-			$ipv4 = inet_ntop( substr( $packed, 12 ) );
-
-			return false !== $ipv4 ? $ipv4 : 'unknown';
-		}
-
-		$prefix = inet_ntop( substr( $packed, 0, 8 ) . str_repeat( "\0", 8 ) );
-
-		return false !== $prefix ? $prefix . '/64' : 'unknown';
+		return $exceeded;
 	}
 }
 
@@ -2223,41 +2152,68 @@ if ( ! function_exists( 'rytkoset_theme_chat_get_upstream_budget_option_name' ) 
 }
 
 /**
- * Reserves one upstream call from the site-wide budget (#749).
+ * Reserves one upstream call from the site-wide budget (#749, #737).
  *
  * Called immediately before every upstream request, so retries and tool
  * rounds are counted and replies that never reach the provider are not. The
- * record holds only counters and window starts. The read-modify-write is not
- * atomic (see #737), so this is a best-effort cap: concurrent requests can
- * lose increments. The in-process option cache is dropped first so a request
- * that waited on the provider does not write back a stale count.
+ * record holds only counters and window starts. The read, advance and write
+ * run under a short database lock, released before any network I/O, so
+ * parallel requests cannot lose increments. The in-process option cache is
+ * dropped first so a request that waited on the provider does not read a stale
+ * count. A busy lock or a failed write fails closed; only a busy lock and a
+ * reached cap count as cap hits in the admin statistics.
  *
- * @return bool True when the call may be made, false when a cap is reached.
+ * When `$deadline` is given, the remaining request time is checked once the
+ * lock is held: a request whose time ran out (also while waiting) returns false
+ * without consuming the budget or counting as a cap hit. The caller tells the
+ * two cases apart with the same time check.
+ *
+ * @param float|null $deadline Request deadline (microtime seconds) or null.
+ * @return bool True when the call may be made.
  */
 if ( ! function_exists( 'rytkoset_theme_chat_reserve_upstream_call' ) ) {
-	function rytkoset_theme_chat_reserve_upstream_call() {
+	function rytkoset_theme_chat_reserve_upstream_call( $deadline = null ) {
 		$option = rytkoset_theme_chat_get_upstream_budget_option_name();
+		$lock   = 'chat_upstream_budget';
 
-		if ( function_exists( 'wp_cache_delete' ) ) {
-			wp_cache_delete( $option, 'options' );
-		}
+		$out_of_time = static function () use ( $deadline ) {
+			return null !== $deadline && rytkoset_theme_chat_get_upstream_timeout( $deadline, rytkoset_theme_chat_get_current_time() ) <= 0;
+		};
 
-		$result = rytkoset_theme_chat_advance_upstream_budget(
-			get_option( $option, array() ),
-			time(),
-			rytkoset_theme_chat_get_global_hourly_limit(),
-			rytkoset_theme_chat_get_global_daily_limit()
-		);
-
-		if ( ! $result['allowed'] ) {
-			rytkoset_theme_chat_record_global_limit_hit_stat();
+		if ( ! rytkoset_theme_acquire_rate_limit_lock( $lock ) ) {
+			// A request that ran out of time while waiting is not a cap hit.
+			if ( ! $out_of_time() ) {
+				rytkoset_theme_chat_record_global_limit_hit_stat();
+			}
 
 			return false;
 		}
 
-		update_option( $option, $result['record'], false );
+		try {
+			if ( $out_of_time() ) {
+				return false;
+			}
 
-		return true;
+			wp_cache_delete( $option, 'options' );
+
+			$result = rytkoset_theme_chat_advance_upstream_budget(
+				get_option( $option, array() ),
+				time(),
+				rytkoset_theme_chat_get_global_hourly_limit(),
+				rytkoset_theme_chat_get_global_daily_limit()
+			);
+
+			if ( ! $result['allowed'] ) {
+				rytkoset_theme_chat_record_global_limit_hit_stat();
+
+				return false;
+			}
+
+			// Every allowed reservation changes a counter, so false means the write failed.
+			return update_option( $option, $result['record'], false );
+		} finally {
+			rytkoset_theme_release_event_messaging_lock( $lock );
+		}
 	}
 }
 
@@ -2394,21 +2350,6 @@ if ( ! function_exists( 'rytkoset_theme_chat_get_final_response_error_type' ) ) 
 		}
 
 		return rytkoset_theme_chat_reply_is_valid( $reply ) ? '' : 'invalid_reply';
-	}
-}
-
-/**
- * Palauttaa asiakkaan IP-osoitteen rate limitiä varten.
- *
- * Käyttää vain `REMOTE_ADDR`:ia (välityspalvelinotsakkeisiin ei luoteta).
- *
- * @return string
- */
-if ( ! function_exists( 'rytkoset_theme_chat_get_client_ip' ) ) {
-	function rytkoset_theme_chat_get_client_ip() {
-		$ip = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
-
-		return filter_var( $ip, FILTER_VALIDATE_IP ) ? $ip : 'unknown';
 	}
 }
 

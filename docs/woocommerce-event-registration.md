@@ -19,6 +19,8 @@ Tavallinen tuote ilman osallistujakytkintä ei saa osallistujakenttiä. Samassa 
 
 Yksi tuotekappale vastaa yhtä osallistujaa. Kassalla kysytään jokaisen osallistujan nimi ja vapaaehtoiset ruokarajoitteet tai allergiat. Tapahtuman sähköpostivalinnan ollessa käytössä kysytään lisäksi osallistujan vapaaehtoinen sähköpostiosoite. Tyhjä osoite sallitaan; virheellinen osoite estää tilauksen ja virhe nimeää kyseisen osallistujan kentän. Ostajan yhteystiedot tulevat WooCommercen tavallisista laskutuskentistä, eikä osallistujan osoite korvaa niitä.
 
+Palvelin rajaa osallistujan nimen ja ruokarajoitteet 200 merkkiin ja sähköpostin 254 merkkiin (#768); kentän `maxLength` ei yksin riitä, koska Store API -pyynnön voi lähettää ilman lomaketta. Jokainen virhe saa kenttäkohtaisen virhekoodin, joten kassalohko näyttää sen oikean kentän kohdalla myös silloin, kun usea kenttä on virheellinen.
+
 Kassan otsikko on **Tapahtuman osallistujat**. Jokaisella osallistujalla on numeroitu kortti, jonka otsakkeessa näkyvät tuotteen osallistujatyyppi tai nimi sekä yksikköhinta. Määrää muutetaan ostoskorissa. Nimikenttä on pakollinen, ruokarajoite ja mahdollinen lisävalinta vapaaehtoisia. Rasti tarkoittaa kyllä, tyhjä rasti ei. Kassakenttien automaattitäyttö on rajattu pois.
 
 Lisävalinnan teksti tallennetaan tilausriville ostohetkellä. Tuotteen kysymyksen muuttaminen tai poistaminen ei muuta vanhan vastauksen merkitystä. Ennen lisävalinnan käyttöönottoa tehdylle tilaukselle ei muodosteta jälkikäteen ei-vastausta. Asiakkaan tilausnäkymässä ja WooCommercen HTML- ja tekstisähköposteissa erillinen **Osallistujien lisävalinnat** -yhteenveto näyttää nimen, kysymyksen ja vastauksen.
@@ -29,11 +31,13 @@ Osallistujat ja heidän mahdolliset omat osoitteensa löytyvät tilauksen **Tapa
 
 Osallistujakytkimen poistaminen tuotteelta lopettaa uusien osallistujatietojen keruun. Jo tallennetun uuden tilauksen osallistujat säilyvät luettavina, koska tilausriville tallennetaan ostohetken ilmoittautumistapa. Käytä määräpäivää tai tuotteen saatavuutta ilmoittautumisen sulkemiseen: kytkimen poistaminen ei sulje tavallisen tuotteen myyntiä.
 
+Privacy Tools -viennin ja -poiston tilaushaku käyttää yhtä `meta_key IN (...)` -ehtoa osallistujien sähköpostikentille (#768). Aiempi yksi ehto kenttää kohden liitti HPOS-tilausten metataulun kymmenesti, ja kysely kesti paikallisessa 60 tilauksen kannassa yli kolme minuuttia; nyt se kestää millisekunteja.
+
 Järjestäjäviestien vastaanottajat asetetaan tapahtumalle. Katso [järjestäjäilmoitukset](#järjestäjäilmoitukset). Osallistujan oma osoite toimii tapahtumaviestinnän ja palautepyynnön vastaanottajaosoitteena. Se ei laajenna WooCommercen tilausvahvistusten vastaanottajajoukkoa eikä lisää ketään uutiskirjeeseen; ostajalle lähtevä tilausvahvistus voi silti näyttää kassalla annetut osallistujatiedot. Privacy Tools löytää osallistujan oman osoitteen ja vie tai anonymisoi vain hänen osallistujarivinsä; ostajan tilaus- ja laskutustiedot säilyvät WooCommercen säilytyskäytännön mukaisesti. #261:n laajempi WooCommerce-tietoinventaario on edelleen erillinen työ.
 
 ## Ilmoittautumisen sulkeminen ja jälkihoito
 
-Määräpäivän jälkeen ostopolku ilmoittaa **Ilmoittautuminen on päättynyt.** Kapasiteetin täyttyessä viesti on **Ilmoittautuminen on täynnä.** Tarkistus koskee myös ostoskorissa jo olevaa tuotetta. Varasto hoidetaan WooCommercen normaalilla varastologiikalla; peruutuksen tai hyvityksen yhteydessä tarkista palautunut saldo ja korjaa tarvittaessa käsin. Erillistä palautusautomatiikkaa ei lisätä.
+Määräpäivän jälkeen ostopolku ilmoittaa **Ilmoittautuminen on päättynyt.** Kapasiteetin täyttyessä viesti on **Ilmoittautuminen on täynnä.** Tarkistus koskee myös ostoskorissa jo olevaa tuotetta sekä aiemmin luodun `pending`- tai `failed`-tilauksen maksusivua (#751): määräpäivän jälkeen tilausta ei voi enää maksaa (`woocommerce_pay_order_product_in_stock`-suodatin, klassisen maksulomakkeen `woocommerce_before_pay_action` ja Store API:n maksureitin `woocommerce_checkout_validate_order_before_payment`, kaksi jälkimmäistä suomenkielisellä ilmoituksella). Kapasiteettia ei tarkisteta maksusivulla uudelleen, koska tilauksen omat paikat voivat jo olla laskettuina. Myöhästyneen maksun voi tarvittaessa kirjata ylläpidossa käsin. Varasto hoidetaan WooCommercen normaalilla varastologiikalla; peruutuksen tai hyvityksen yhteydessä tarkista palautunut saldo ja korjaa tarvittaessa käsin. Erillistä palautusautomatiikkaa ei lisätä.
 
 Ilmoittautumisen päätyttyä aseta kataloginäkyvyydeksi **Piilotettu**, pidä tuote julkaistuna ja linkitettynä tapahtumaan sekä päivitä tapahtuman kuvaus. Piilottaminen yksin ei sulje ostamista suoralla linkillä. Tapahtuma-arkiston avoimuusmerkki seuraa tuotteen ostettavuutta. Etusivun ajankohtaisnosto on datalähtöinen (#657).
 
@@ -146,9 +150,8 @@ Maksuttoman polun ilmoitus on dokumentoitu tiedostossa `docs/events.md`. Keskeis
 
 ### Debug local/dev-ympäristössä
 
-- Jos `wp_mail` epäonnistuu local- tai dev-ympäristössä, tilaukselle lisätään private order noteen myös debug-esikatselu.
-- Debug-notessa näkyvät tapahtuma, virhesyy, sähköpostin aiherivi ja viestin sisältö.
-- Tarkoitus on helpottaa lokaalissa kehityksessä sen varmistamista, mitä sähköpostia järjestelmä yritti lähettää.
+- Jos `wp_mail` epäonnistuu local- tai dev-ympäristössä, tilaukselle lisätään private order note.
+- Tietominimointi (#768): debug-notessa näkyvät vain tapahtuma, virhekoodit ja vastaanottajien määrä. Viestin sisältöä (osallistujien nimet, ostajan yhteystiedot) ja lähetyskirjaston virheviestejä, joissa voi olla sähköpostiosoitteita, ei tallenneta. Ennen muutosta kirjoitetut debug-notet säilyvät ennallaan; niiden käsittely kuuluu tikettiin #261.
 
 ## Kuljetuksen ilmoittautuminen ja maksu jälkikäteen
 

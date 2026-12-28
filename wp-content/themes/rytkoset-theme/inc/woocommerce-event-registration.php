@@ -344,7 +344,7 @@ function rytkoset_theme_paid_event_collects_participant_emails( $product ) {
 			'post_status'    => array( 'publish', 'private' ),
 			'posts_per_page' => -1,
 			'fields'         => 'ids',
-			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Finds event IDs linked to the product to read their email collection settings.
 			'meta_query'     => array(
 				array(
 					'key'   => rytkoset_theme_get_event_product_meta_key(),
@@ -493,6 +493,112 @@ function rytkoset_theme_filter_paid_event_product_purchasability( $is_purchasabl
 	return '' === rytkoset_theme_get_paid_event_registration_unavailability_reason( $product );
 }
 add_filter( 'woocommerce_is_purchasable', 'rytkoset_theme_filter_paid_event_product_purchasability', 10, 2 );
+
+/**
+ * Blocks paying an existing order for a paid event after its registration deadline (#751).
+ *
+ * WooCommerce checks only stock on the order-pay page, both in the classic page and
+ * in the Store API, so a `pending` or `failed` order created before the deadline could
+ * otherwise be paid after it. Capacity is not rechecked here: the order's own seats
+ * may already be counted.
+ *
+ * @param bool            $in_stock Current stock verdict.
+ * @param WC_Product|null $product  Order item product.
+ * @return bool
+ */
+function rytkoset_theme_block_paid_event_order_pay_after_deadline( $in_stock, $product ) {
+	if ( ! $in_stock || ! rytkoset_theme_is_paid_event_registration_product( $product ) ) {
+		return $in_stock;
+	}
+
+	return ! rytkoset_theme_is_paid_event_registration_deadline_passed( $product );
+}
+add_filter( 'woocommerce_pay_order_product_in_stock', 'rytkoset_theme_block_paid_event_order_pay_after_deadline', 10, 2 );
+
+/**
+ * Returns the paid event products of an order whose registration deadline has passed (#751).
+ *
+ * @param WC_Order|mixed $order Order object.
+ * @return WC_Product[]
+ */
+function rytkoset_theme_get_order_paid_event_products_past_deadline( $order ) {
+	if ( ! $order instanceof WC_Order ) {
+		return array();
+	}
+
+	$expired = array();
+
+	foreach ( $order->get_items() as $item ) {
+		$product = is_object( $item ) && method_exists( $item, 'get_product' ) ? $item->get_product() : null;
+
+		if ( rytkoset_theme_is_paid_event_registration_product( $product ) && rytkoset_theme_is_paid_event_registration_deadline_passed( $product ) ) {
+			$expired[] = $product;
+		}
+	}
+
+	return $expired;
+}
+
+/**
+ * Returns the Finnish message shown when an order can no longer be paid (#751).
+ *
+ * @param WC_Product $product Paid event product whose deadline passed.
+ * @return string
+ */
+function rytkoset_theme_get_paid_event_pay_deadline_message( $product ) {
+	return sprintf(
+		/* translators: %s: product name. */
+		__( 'Ilmoittautuminen (%s) on päättynyt, joten tilausta ei voi enää maksaa. Ota tarvittaessa yhteyttä seuraan.', 'rytkoset-theme' ),
+		$product->get_name()
+	);
+}
+
+/**
+ * Stops the classic order-pay form submission after a paid event's deadline (#751).
+ *
+ * The stock filter above is skipped by WooCommerce when the order's stock was already
+ * reduced, so the submission itself is checked too, with a Finnish explanation.
+ *
+ * @param WC_Order $order Order being paid.
+ * @return void
+ */
+function rytkoset_theme_block_paid_event_pay_action_after_deadline( $order ) {
+	$expired = rytkoset_theme_get_order_paid_event_products_past_deadline( $order );
+
+	if ( empty( $expired ) ) {
+		return;
+	}
+
+	wc_add_notice( rytkoset_theme_get_paid_event_pay_deadline_message( $expired[0] ), 'error' );
+	wp_safe_redirect( $order->get_checkout_payment_url() );
+	exit;
+}
+add_action( 'woocommerce_before_pay_action', 'rytkoset_theme_block_paid_event_pay_action_after_deadline' );
+
+/**
+ * Rejects a Store API payment of an existing order after a paid event's deadline (#751).
+ *
+ * The Store API pay-for-order route (`/wc/store/v1/checkout/{id}`) neither fires
+ * `woocommerce_before_pay_action` nor checks stock for pending orders, but it runs
+ * this validation before payment. New checkouts pass it too; for them the cart
+ * purchasability check has already applied the same deadline.
+ *
+ * @param WC_Order|mixed $order  Order about to be paid.
+ * @param WP_Error|mixed $errors Validation errors collected by WooCommerce.
+ * @return void
+ */
+function rytkoset_theme_validate_paid_event_order_before_payment( $order, $errors ) {
+	if ( ! $errors instanceof WP_Error ) {
+		return;
+	}
+
+	foreach ( rytkoset_theme_get_order_paid_event_products_past_deadline( $order ) as $product ) {
+		$errors->add( 'rytkoset_paid_event_deadline_passed', rytkoset_theme_get_paid_event_pay_deadline_message( $product ) );
+
+		return;
+	}
+}
+add_action( 'woocommerce_checkout_validate_order_before_payment', 'rytkoset_theme_validate_paid_event_order_before_payment', 10, 2 );
 
 /**
  * Filters availability text for the paid event registration product.
@@ -1210,6 +1316,35 @@ function rytkoset_theme_get_paid_event_email_schema( $index ) {
 	return $schema;
 }
 
+/** Returns the maximum stored length of participant name and diet fields (#768). */
+function rytkoset_theme_get_paid_event_participant_text_max_length() {
+	return 200;
+}
+
+/** Returns a field-specific error code, so each error stays attached to its own checkout field (#768). */
+function rytkoset_theme_get_paid_event_field_error_code( $prefix, $field ) {
+	return $prefix . '_' . sanitize_key( str_replace( '/', '_', (string) ( $field['id'] ?? '' ) ) );
+}
+
+/** Rejects participant name or diet text that exceeds the stored length limit (#768). */
+function rytkoset_theme_validate_paid_event_participant_text( $value, $field ) {
+	$max = rytkoset_theme_get_paid_event_participant_text_max_length();
+
+	if ( mb_strlen( (string) $value ) <= $max ) {
+		return null;
+	}
+
+	return new WP_Error(
+		rytkoset_theme_get_paid_event_field_error_code( 'rytkoset_paid_event_field_too_long', $field ),
+		sprintf(
+			/* translators: 1: checkout field label, 2: maximum characters. */
+			__( 'Kenttä ”%1$s” on liian pitkä. Enimmäispituus on %2$d merkkiä.', 'rytkoset-theme' ),
+			(string) ( $field['label'] ?? '' ),
+			$max
+		)
+	);
+}
+
 /** Preserves malformed input for validation instead of silently fixing it. */
 function rytkoset_theme_sanitize_paid_event_participant_email( $value ) {
 	$value = trim( (string) $value );
@@ -1219,11 +1354,12 @@ function rytkoset_theme_sanitize_paid_event_participant_email( $value ) {
 /** Validates a nonempty participant address before WooCommerce stores it. */
 function rytkoset_theme_validate_paid_event_participant_email( $value, $field ) {
 	$value = trim( (string) $value );
-	if ( '' === $value || is_email( $value ) ) {
+	if ( '' === $value || ( strlen( $value ) <= 254 && is_email( $value ) ) ) {
 		return null;
 	}
 	return new WP_Error(
-		'invalid_paid_event_participant_email',
+		// Field-specific code: errors sharing a code are merged and lose their field (#768).
+		rytkoset_theme_get_paid_event_field_error_code( 'invalid_paid_event_participant_email', $field ),
 		sprintf(
 			/* translators: %s: checkout field label. */
 			__( 'Tarkista kentän ”%s” sähköpostiosoite.', 'rytkoset-theme' ),
@@ -1260,6 +1396,7 @@ function rytkoset_theme_register_paid_event_checkout_fields() {
 				'required'          => rytkoset_theme_get_paid_event_participant_required_schema( $index ),
 				'hidden'            => rytkoset_theme_get_paid_event_participant_hidden_schema( $index ),
 				'sanitize_callback' => 'sanitize_text_field',
+				'validate_callback' => 'rytkoset_theme_validate_paid_event_participant_text',
 				'attributes'        => array(
 					'autocomplete'   => sprintf( 'section-participant-%d-name new-password', $index ),
 					'data-lpignore'  => 'true',
@@ -1281,6 +1418,7 @@ function rytkoset_theme_register_paid_event_checkout_fields() {
 				'required'          => false,
 				'hidden'            => rytkoset_theme_get_paid_event_participant_hidden_schema( $index ),
 				'sanitize_callback' => 'sanitize_text_field',
+				'validate_callback' => 'rytkoset_theme_validate_paid_event_participant_text',
 				'attributes'        => array(
 					'autocomplete'   => sprintf( 'section-participant-%d-diet new-password', $index ),
 					'data-lpignore'  => 'true',
@@ -2090,29 +2228,29 @@ function rytkoset_theme_format_wp_mail_failure( $error ) {
 /**
  * Adds a local/dev-only debug note for organizer notification failures.
  *
- * @param WC_Order $order         WooCommerce order object.
- * @param int      $event_id      Event post ID.
- * @param string   $subject       Email subject.
- * @param string   $message       Email body.
- * @param string   $error_summary Formatted wp_mail failure summary.
+ * Data minimization (#768): the note names the event, the failure codes and the
+ * recipient count only. The message body (participant names, buyer contact) and
+ * the raw transport messages, which can contain addresses, are not stored.
+ *
+ * @param WC_Order $order           WooCommerce order object.
+ * @param int      $event_id        Event post ID.
+ * @param WP_Error $error           wp_mail failure object.
+ * @param int      $recipient_count Number of organizer recipients.
  * @return void
  */
-function rytkoset_theme_add_event_organizer_notification_debug_note( $order, $event_id, $subject, $message, $error_summary ) {
+function rytkoset_theme_add_event_organizer_notification_debug_note( $order, $event_id, $error, $recipient_count ) {
 	if ( ! $order instanceof WC_Order || ! rytkoset_theme_is_local_or_dev_environment() ) {
 		return;
 	}
 
-	$event_title = $event_id > 0 ? get_the_title( $event_id ) : '';
+	$event_title = $event_id > 0 ? wp_strip_all_tags( get_the_title( $event_id ) ) : '';
+	$codes       = $error instanceof WP_Error ? array_map( 'sanitize_key', $error->get_error_codes() ) : array();
 
 	$note_lines = array(
 		__( 'Tapahtuman järjestäjäilmoituksen debug (local/dev).', 'rytkoset-theme' ),
 		__( 'Tapahtuma:', 'rytkoset-theme' ) . ' ' . ( '' !== $event_title ? $event_title : __( 'Ei tiedossa', 'rytkoset-theme' ) ),
-		__( 'Virhe:', 'rytkoset-theme' ) . ' ' . $error_summary,
-		'',
-		__( 'Aihe:', 'rytkoset-theme' ) . ' ' . $subject,
-		'',
-		__( 'Lähetyksen viestisisältö:', 'rytkoset-theme' ),
-		$message,
+		__( 'Virhekoodit:', 'rytkoset-theme' ) . ' ' . ( ! empty( $codes ) ? implode( ', ', $codes ) : __( 'ei tiedossa', 'rytkoset-theme' ) ),
+		__( 'Vastaanottajia:', 'rytkoset-theme' ) . ' ' . absint( $recipient_count ),
 	);
 
 	$order->add_order_note( implode( PHP_EOL, $note_lines ), false );
@@ -2145,11 +2283,9 @@ function rytkoset_theme_maybe_log_event_organizer_notification_mail_failure( $er
 		return;
 	}
 
-	$subject       = isset( $context['subject'] ) ? (string) $context['subject'] : '';
-	$message       = isset( $context['message'] ) ? (string) $context['message'] : '';
-	$error_summary = rytkoset_theme_format_wp_mail_failure( $error );
+	$recipient_count = isset( $context['recipient_count'] ) ? absint( $context['recipient_count'] ) : 0;
 
-	rytkoset_theme_add_event_organizer_notification_debug_note( $order, $event_id, $subject, $message, $error_summary );
+	rytkoset_theme_add_event_organizer_notification_debug_note( $order, $event_id, $error, $recipient_count );
 }
 add_action( 'wp_mail_failed', 'rytkoset_theme_maybe_log_event_organizer_notification_mail_failure' );
 
@@ -2261,7 +2397,7 @@ function rytkoset_theme_get_order_paid_event_ids( $order ) {
 			'post_status'        => array( 'publish', 'private' ),
 			'posts_per_page'     => -1,
 			'fields'             => 'ids',
-			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Finds linked event IDs for the products on this order.
 					'meta_query' => array(
 						array(
 							'key'     => rytkoset_theme_get_event_product_meta_key(),
@@ -2516,10 +2652,9 @@ function rytkoset_theme_send_event_organizer_notification( $order, $event_id ) {
 	$message = rytkoset_theme_get_event_organizer_notification_message( $order, $event_id );
 
 	$GLOBALS['rytkoset_theme_current_event_organizer_notification'] = array(
-		'order_id' => $order->get_id(),
-		'event_id' => $event_id,
-		'subject'  => $subject,
-		'message'  => $message,
+		'order_id'        => $order->get_id(),
+		'event_id'        => $event_id,
+		'recipient_count' => count( $recipients ),
 	);
 
 	$sent = wp_mail( $recipients, $subject, $message );

@@ -14,16 +14,24 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Falls back to contact_email and contact_name together when the participant's own email is empty.
  * Returns also a count of rows that were skipped because no usable address was found.
  *
- * @param int    $event_id      Event ID or 0 for all events.
- * @param string $status_filter Optional status filter.
+ * @param int    $event_id       Event ID or 0 for all events.
+ * @param string $status_filter  Optional status filter.
+ * @param bool   $refresh_orders Whether to bypass the request's order cache.
  * @return array{recipients: array<string, array{name: string, event_title: string}>, skipped: int}
  */
-function rytkoset_theme_get_event_messaging_recipients( $event_id, $status_filter = '' ) {
+function rytkoset_theme_get_event_messaging_recipients( $event_id, $status_filter = '', $refresh_orders = false ) {
 	$event_id = absint( $event_id );
 
+	if ( $event_id > 0 && ( 'rytkoset_event' !== get_post_type( $event_id ) || 'trash' === get_post_status( $event_id ) ) ) {
+		return array(
+			'recipients' => array(),
+			'skipped'    => 0,
+		);
+	}
+
 	$rows = $event_id > 0
-		? rytkoset_theme_get_event_participants( $event_id, $status_filter )
-		: rytkoset_theme_get_all_events_participants( $status_filter );
+		? rytkoset_theme_get_event_participants( $event_id, $status_filter, $refresh_orders )
+		: rytkoset_theme_get_all_events_participants( $status_filter, $refresh_orders );
 
 	// Never message a cancelled/refunded/failed order, and never message a
 	// cancelled free registration unless the admin explicitly picked the
@@ -148,38 +156,131 @@ function rytkoset_theme_get_event_messaging_log_option_key() {
 }
 
 /**
- * Appends an entry to the messaging log option (FIFO, max 50 entries).
+ * Returns how many days a completed messaging log entry is kept (#768).
+ *
+ * The log only serves troubleshooting of recent sends (counts, sender, subject),
+ * so it is kept for a short period. The 50-entry cap still applies.
+ *
+ * @return int Days; at least 1.
+ */
+function rytkoset_theme_get_event_messaging_log_retention_days() {
+	/**
+	 * Filters how many days completed messaging log entries are kept.
+	 *
+	 * @param int $days Days. Default 180.
+	 */
+	return max( 1, (int) apply_filters( 'rytkoset_theme_event_messaging_log_retention_days', 180 ) );
+}
+
+/**
+ * Returns the fields a messaging log entry may keep (#768).
+ *
+ * The message body is never stored in the log: the subject and counts are enough
+ * to troubleshoot a send, and the body could contain personal data.
+ *
+ * @return string[]
+ */
+function rytkoset_theme_get_event_messaging_log_fields() {
+	return array( 'id', 'timestamp', 'queued_at', 'sender_id', 'sender_name', 'event_id', 'event_title', 'status_filter', 'subject', 'sent_count', 'failed_count', 'skipped_count' );
+}
+
+/**
+ * Drops expired entries and fields outside the allowlist from a stored log (#768).
+ *
+ * @param mixed    $log Stored log value.
+ * @param int|null $now Unix timestamp; defaults to now.
+ * @return array<int, array<string, mixed>> Entries oldest first, at most 50.
+ */
+function rytkoset_theme_normalize_event_messaging_log( $log, $now = null ) {
+	if ( ! is_array( $log ) ) {
+		return array();
+	}
+
+	// The site clock, like current_time() that writes the entry timestamps.
+	$now    = null === $now ? current_datetime()->getTimestamp() : (int) $now;
+	$cutoff = $now - ( rytkoset_theme_get_event_messaging_log_retention_days() * DAY_IN_SECONDS );
+	$fields = array_flip( rytkoset_theme_get_event_messaging_log_fields() );
+	$kept   = array();
+
+	foreach ( $log as $entry ) {
+		if ( ! is_array( $entry ) ) {
+			continue;
+		}
+
+		$completed = DateTimeImmutable::createFromFormat( 'Y-m-d H:i:s', (string) ( $entry['timestamp'] ?? '' ), wp_timezone() );
+
+		// An entry without a readable completion time cannot be aged, so it is dropped.
+		if ( ! $completed instanceof DateTimeImmutable || $completed->getTimestamp() < $cutoff ) {
+			continue;
+		}
+
+		$kept[] = array_intersect_key( $entry, $fields );
+	}
+
+	return array_slice( $kept, -50 );
+}
+
+/**
+ * Stores the messaging log when its normalized form differs from the stored value (#768).
+ *
+ * @param array $log Normalized log.
+ * @param mixed $stored Previously stored value.
+ * @return void
+ */
+function rytkoset_theme_save_event_messaging_log( $log, $stored ) {
+	if ( $log === $stored ) {
+		return;
+	}
+
+	if ( empty( $log ) ) {
+		delete_option( rytkoset_theme_get_event_messaging_log_option_key() );
+		return;
+	}
+
+	update_option( rytkoset_theme_get_event_messaging_log_option_key(), $log, false );
+}
+
+/**
+ * Appends an entry to the messaging log option (FIFO, max 50 entries, #768 retention).
  *
  * @param array $entry Log entry payload.
  * @return void
  */
 function rytkoset_theme_append_event_messaging_log( $entry ) {
-	$key = rytkoset_theme_get_event_messaging_log_option_key();
-	$log = get_option( $key, array() );
+	$stored = get_option( rytkoset_theme_get_event_messaging_log_option_key(), array() );
+	$log    = is_array( $stored ) ? $stored : array();
+	$log[]  = $entry;
 
-	if ( ! is_array( $log ) ) {
-		$log = array();
-	}
-
-	$log[] = $entry;
-
-	if ( count( $log ) > 50 ) {
-		$log = array_slice( $log, -50 );
-	}
-
-	update_option( $key, $log, false );
+	rytkoset_theme_save_event_messaging_log( rytkoset_theme_normalize_event_messaging_log( $log ), $stored );
 }
 
 /**
+ * Removes expired messaging log entries and legacy fields (#768).
+ *
+ * Runs on the daily registration anonymization cron, so the retention also holds
+ * when no new message completes.
+ *
+ * @return void
+ */
+function rytkoset_theme_prune_event_messaging_log() {
+	$stored = get_option( rytkoset_theme_get_event_messaging_log_option_key(), array() );
+
+	rytkoset_theme_save_event_messaging_log( rytkoset_theme_normalize_event_messaging_log( $stored ), $stored );
+}
+add_action( 'rytkoset_theme_event_registration_anonymization', 'rytkoset_theme_prune_event_messaging_log' );
+
+/**
  * Returns the latest messaging log entries (newest first).
+ *
+ * Expired entries are hidden even before the daily cleanup removes them.
  *
  * @param int $limit Maximum number of entries to return.
  * @return array
  */
 function rytkoset_theme_get_event_messaging_log( $limit = 20 ) {
-	$log = get_option( rytkoset_theme_get_event_messaging_log_option_key(), array() );
+	$log = rytkoset_theme_normalize_event_messaging_log( get_option( rytkoset_theme_get_event_messaging_log_option_key(), array() ) );
 
-	if ( ! is_array( $log ) || empty( $log ) ) {
+	if ( empty( $log ) ) {
 		return array();
 	}
 
@@ -569,7 +670,6 @@ function rytkoset_theme_enqueue_event_messaging_job( $args ) {
 		'status_label'  => sanitize_text_field( (string) ( $args['status_label'] ?? '' ) ),
 		'subject'       => $subject,
 		'body'          => $body,
-		'body_preview'  => function_exists( 'mb_substr' ) ? mb_substr( $body, 0, 200 ) : substr( $body, 0, 200 ),
 		'total_count'   => count( $recipients ),
 		'sent_count'    => 0,
 		'failed_count'  => 0,
@@ -658,7 +758,6 @@ function rytkoset_theme_append_completed_event_messaging_job_to_log( $job ) {
 			'event_title'   => (string) ( $job['event_title'] ?? '' ),
 			'status_filter' => (string) ( $job['status_filter'] ?? '' ),
 			'subject'       => (string) ( $job['subject'] ?? '' ),
-			'body_preview'  => (string) ( $job['body_preview'] ?? '' ),
 			'sent_count'    => (int) ( $job['sent_count'] ?? 0 ),
 			'failed_count'  => (int) ( $job['failed_count'] ?? 0 ),
 			'skipped_count' => (int) ( $job['skipped_count'] ?? 0 ),
@@ -678,8 +777,8 @@ function rytkoset_theme_append_completed_event_messaging_job_to_log( $job ) {
 function rytkoset_theme_send_event_messaging_recipient( $job, $recipient, $headers, $feedback_link ) {
 	$message = rytkoset_theme_personalize_event_message(
 		(string) ( $job['body'] ?? '' ),
-		(string) ( $recipient['name'] ?? '' ),
-		(string) ( $recipient['event_title'] ?? '' ),
+		sanitize_text_field( (string) ( $recipient['name'] ?? '' ) ),
+		sanitize_text_field( (string) ( $recipient['event_title'] ?? '' ) ),
 		$feedback_link
 	);
 
@@ -718,6 +817,8 @@ function rytkoset_theme_process_event_messaging_job( $job, $available, $attempts
 		? rytkoset_theme_get_event_feedback_public_url( (int) ( $job['event_id'] ?? 0 ) )
 		: '';
 
+	$current_recipients = null;
+
 	foreach ( $recipients as $index => $recipient ) {
 		if ( $available <= 0 ) {
 			break;
@@ -736,8 +837,23 @@ function rytkoset_theme_process_event_messaging_job( $job, $available, $attempts
 			continue;
 		}
 
+		// Rebuild the audience at the start of each sending batch. The stored
+		// addresses still define who was selected when the job was queued.
+		if ( null === $current_recipients ) {
+			$audience           = rytkoset_theme_get_event_messaging_recipients( (int) ( $job['event_id'] ?? 0 ), (string) ( $job['status_filter'] ?? '' ), true );
+			$current_recipients = $audience['recipients'];
+		}
+
+		$current_recipient = $current_recipients[ strtolower( $email ) ] ?? null;
+
+		if ( null === $current_recipient ) {
+			$recipients[ $index ] = array( 'status' => 'skipped' );
+			$job['skipped_count'] = (int) ( $job['skipped_count'] ?? 0 ) + 1;
+			continue;
+		}
+
 		$attempts[] = time();
-		$ok         = rytkoset_theme_send_event_messaging_recipient( $job, $recipient, $headers, $feedback_link );
+		$ok         = rytkoset_theme_send_event_messaging_recipient( $job, $current_recipient, $headers, $feedback_link );
 		$sent_at    = current_time( 'mysql' );
 
 		if ( $ok ) {
@@ -921,12 +1037,20 @@ function rytkoset_theme_get_event_messaging_overview_rows( $queue, $log ) {
 
 		$sent   = (int) ( $entry['sent_count'] ?? 0 );
 		$failed = (int) ( $entry['failed_count'] ?? 0 );
+		$label  = __( 'Lähetetty', 'rytkoset-theme' );
+		$style  = $failed > 0 ? 'warning' : 'success';
+
+		if ( 0 === $sent ) {
+			$label = $failed > 0 ? __( 'Epäonnistui', 'rytkoset-theme' ) : __( 'Ohitettu', 'rytkoset-theme' );
+			$style = $failed > 0 ? 'error' : 'neutral';
+		}
+
 		$rows[] = array(
 			'subject'      => (string) ( $entry['subject'] ?? '' ),
 			'event_title'  => (string) ( $entry['event_title'] ?? '' ),
 			'sender_name'  => (string) ( $entry['sender_name'] ?? '' ),
-			'status_label' => $failed > 0 && 0 === $sent ? __( 'Epäonnistui', 'rytkoset-theme' ) : __( 'Lähetetty', 'rytkoset-theme' ),
-			'variant'      => $failed > 0 ? ( 0 === $sent ? 'error' : 'warning' ) : 'success',
+			'status_label' => $label,
+			'variant'      => $style,
 			'recipients'   => $sent + $failed,
 			'sent'         => $sent,
 			'failed'       => $failed,
@@ -1032,6 +1156,10 @@ function rytkoset_theme_render_event_messaging_admin_page() {
 		<?php elseif ( 'error_empty' === $notice ) : ?>
 			<div class="notice notice-error is-dismissible">
 				<p><?php esc_html_e( 'Aihe ja viesti ovat pakollisia.', 'rytkoset-theme' ); ?></p>
+			</div>
+		<?php elseif ( 'error_feedback_deadline' === $notice ) : ?>
+			<div class="notice notice-error is-dismissible">
+				<p><?php esc_html_e( 'Palautekyselyn määräpäivä on ohitettu. Päivitä määräpäivä tapahtuman asetuksissa ennen palautepyynnön lähettämistä.', 'rytkoset-theme' ); ?></p>
 			</div>
 		<?php elseif ( 'error_no_recipients' === $notice ) : ?>
 			<div class="notice notice-error is-dismissible">

@@ -69,7 +69,7 @@ setup, asset enqueue, navigation/cart and shared WooCommerce/bbPress helpers.
 - `inc/gallery-albums.php`, `inc/media-{library,usage}.php`, album templates: `gallery_album` CPT (`/albumit/`), sorting and delete protection; `docs/media-library-ordering.md`.
 - `inc/attachment-iptc.php`, `inc/youtube-privacy.php`, `assets/js/{album-filter,photoswipe-init}.js`, `assets/vendor/photoswipe/`: media metadata, embeds and lightbox; `docs/media-saavutettavuus.md`, `docs/media-library-ordering.md`.
 - `inc/digital-magazines.php`, `inc/digital-magazines-admin.php`, `inc/digital-magazine-access.php`: hierarchical `digital_magazine` CPT, gates and manual grants; `docs/digital-magazines.md`.
-- `inc/user-membership.php`, `inc/user-membership-activation.php`, `inc/user-memberships-admin.php`, `inc/user-email-verification.php`: membership, family links, activation and verified email; `docs/jasenyys.md`.
+- `inc/user-membership.php`, `inc/user-membership-activation{,-privacy}.php`, `inc/user-memberships-admin.php`, `inc/user-email-verification.php`: membership, family links, activation and verified email; `docs/jasenyys.md`.
 - `inc/members-only-pages.php`: page access flag and leak guards; `docs/jasenille-rajatut-sivut.md`.
 - `inc/newsletter.php`, `inc/member-newsletter.php`, `inc/email.php`: AcyMailing and mail sender; `docs/newsletter.md`.
 - `inc/woocommerce-membership.php`, `assets/js/membership-checkout-*.js`: membership products and checkout rows; `docs/woocommerce-membership-products.md`, `docs/jasenyys.md`.
@@ -83,7 +83,7 @@ setup, asset enqueue, navigation/cart and shared WooCommerce/bbPress helpers.
 - `inc/woocommerce-product-sync.php`: allowlisted product export/import; `docs/woocommerce-product-sync.md`.
 - `inc/seo-meta.php`, `inc/structured-data.php`, `inc/woocommerce-structured-data.php`: metadata and schema; `docs/jasenille-rajatut-sivut.md`, `docs/events.md`, `docs/woocommerce-physical-products.md`.
 - `inc/chat.php`, `assets/{css,js}/chat.*`: public-source chat proxy/widget and runtime configuration; `docs/chat.md`.
-- `inc/security.php`, `inc/login.php`, `assets/css/login.css`: hardening and login; `docs/tietoturva.md`, `docs/design-system.md`.
+- `inc/security.php`, `inc/rate-limit.php`, `inc/login.php`, `assets/css/login.css`: hardening, shared rate limits, login; `docs/tietoturva.md`, `docs/design-system.md`.
 - `inc/legacy-redirects.php`: bounded legacy URL map; `docs/menu-structure.md`.
 - `inc/customizer-contact.php`, repo `wp-content/maintenance.php`, `wp-content/mu-plugins/`: contact settings and operations; `docs/local-dev-wsl.md`.
 - Repo `docs/tietosuoja.md`, `docs/maksu-ja-toimitusehdot.md`, `docs/rekisteriseloste.md`: CMS publishing sources; `docs/tietosuoja-kasittelytoimet.md` is internal only.

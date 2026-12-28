@@ -1,7 +1,6 @@
 <?php
 /**
- * Tests for inc/event-participants-admin.php — free-registration participant rows
- * and the choice/quantity summary shown in the event participants admin page.
+ * Tests for the event participants admin page and its registration sources.
  *
  * @package Rytkoset\Tests
  */
@@ -9,6 +8,70 @@
 declare( strict_types=1 );
 
 final class EventParticipantsAdminTest extends Rytkoset_Theme_Test_Case {
+
+	public function test_paid_participant_queries_are_scoped_to_each_linked_product(): void {
+		$product_key = rytkoset_theme_get_event_product_meta_key();
+		$product_a   = new WC_Product( array(), 7401 );
+		$product_b   = new WC_Product( array(), 7402 );
+		$other       = new WC_Product( array(), 7403 );
+
+		rytkoset_test_register_post( 741, 'rytkoset_event', 'Ensimmäinen tapahtuma' );
+		rytkoset_test_register_post( 742, 'rytkoset_event', 'Toinen tapahtuma' );
+		rytkoset_test_register_post( 743, 'rytkoset_event', 'Tilaukseton tapahtuma' );
+		update_post_meta( 741, $product_key, 7401 );
+		update_post_meta( 742, $product_key, 7402 );
+		update_post_meta( 743, $product_key, 7404 );
+
+		foreach ( array( 7451 => $product_a, 7452 => $product_b, 7453 => $other, 7454 => $product_a ) as $id => $product ) {
+			$order         = new WC_Order();
+			$order->id     = $id;
+			$order->status = 7454 === $id ? 'checkout-draft' : 'completed';
+			$order->items  = array( new Rytkoset_Test_Order_Item( $product, 'Osallistumismaksu', 7451 === $id ? 2 : 1 ) );
+			$GLOBALS['rytkoset_test_orders'][ $id ] = $order;
+		}
+
+		$wpdb = new class() extends Rytkoset_Test_WPDB {
+			public array $lookups = array();
+
+			public function get_col( string $query = '' ): array {
+				parent::get_col( $query );
+				$product_id = $this->last_prepare_args[0];
+				$this->lookups[] = $product_id;
+
+				return match ( $product_id ) {
+					7401 => array( '7451', '7454' ),
+					7402 => array( '7452' ),
+					default => array(),
+				};
+			}
+		};
+
+		$order_queries = array();
+		$record_query  = static function ( $args ) use ( &$order_queries ) {
+			$order_queries[] = $args['post__in'] ?? null;
+
+			return $args;
+		};
+
+		$original_wpdb   = $GLOBALS['wpdb'];
+		$GLOBALS['wpdb'] = $wpdb;
+		add_filter( 'woocommerce_order_query_args', $record_query );
+
+		try {
+			$single_event = rytkoset_theme_get_event_participants( 741, 'paid' );
+			$all_events   = rytkoset_theme_get_all_events_participants( 'paid' );
+		} finally {
+			remove_filter( 'woocommerce_order_query_args', $record_query );
+			$GLOBALS['wpdb'] = $original_wpdb;
+		}
+
+		$this->assertSame( array( 7451, 7451 ), array_column( $single_event, 'order_id' ) );
+		$this->assertSame( array( 7451, 7451, 7452 ), array_column( $all_events, 'order_id' ) );
+		$this->assertSame( array( array( 7451, 7454 ), array( 7452 ) ), $order_queries );
+		$this->assertStringContainsString( "reference.meta_key IN ( '_product_id', '_variation_id' )", $wpdb->last_query );
+		$this->assertStringContainsString( "post_type = 'product_variation' AND post_parent = ", $wpdb->last_query );
+		$this->assertEqualsCanonicalizing( array( 7401, 7402, 7404 ), $wpdb->lookups );
+	}
 
 	public function test_free_participants_include_choice_and_quantity(): void {
 		rytkoset_test_register_post( 10, 'rytkoset_event', 'Bussikyyti' );

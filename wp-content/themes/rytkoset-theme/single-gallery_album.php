@@ -194,10 +194,6 @@ if ( have_posts() ) :
 											if ( ! empty( $rytkoset_item['pswp_sizes'] ) ) :
 												?>
 												data-pswp-sizes="<?php echo esc_attr( $rytkoset_item['pswp_sizes'] ); ?>"<?php endif; ?>
-											<?php
-											if ( ! empty( $rytkoset_item['caption_html'] ) ) :
-												?>
-												data-pswp-caption-html="<?php echo esc_attr( $rytkoset_item['caption_html'] ); ?>"<?php endif; ?>
 										>
 											<img
 												class="gallery-grid__image"
@@ -211,6 +207,9 @@ if ( have_posts() ) :
 											/>
 											<?php if ( ! empty( $rytkoset_item['visible_caption_html'] ) ) : ?>
 												<div class="gallery-grid__caption"><?php echo wp_kses_post( $rytkoset_item['visible_caption_html'] ); ?></div>
+											<?php endif; ?>
+											<?php if ( ! empty( $rytkoset_item['caption_html'] ) ) : ?>
+												<template class="pswp-caption-source"><?php echo wp_kses_post( $rytkoset_item['caption_html'] ); ?></template>
 											<?php endif; ?>
 										</a>
 									<?php endforeach; ?>

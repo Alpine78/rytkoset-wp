@@ -105,4 +105,86 @@ final class EventPrivacyTest extends Rytkoset_Theme_Test_Case {
 		$this->assertSame( '', get_post_meta( 120, $keys['additional_emails'], true ) );
 	}
 
+	/**
+	 * Registers free registrations for one email address and returns their IDs.
+	 *
+	 * @param int $count    Number of registrations.
+	 * @param int $first_id First post ID.
+	 * @return int[]
+	 */
+	private function registrations_for( string $email, int $count, int $first_id ): array {
+		rytkoset_test_register_post( 10, 'rytkoset_event', 'Sukujuhla' );
+		$meta_keys = rytkoset_theme_get_event_registration_meta_keys();
+		$ids       = array();
+
+		for ( $i = 0; $i < $count; $i++ ) {
+			$id = $first_id + $i;
+			rytkoset_test_register_post( $id, 'event_registration', 'Maija - Sukujuhla' );
+			update_post_meta( $id, $meta_keys['event_id'], 10 );
+			update_post_meta( $id, $meta_keys['name'], 'Maija' );
+			update_post_meta( $id, $meta_keys['email'], $email );
+			$ids[] = $id;
+		}
+
+		return $ids;
+	}
+
+	/** Makes the email of the given registrations impossible to delete. */
+	private function fail_email_deletion( array $ids ): void {
+		$key = rytkoset_theme_get_event_registration_meta_keys()['email'];
+
+		foreach ( $ids as $id ) {
+			$GLOBALS['rytkoset_test_meta_write_failures'][ $id ][ $key ] = true;
+		}
+	}
+
+	public function test_anonymize_reports_failure_and_writes_no_marker_when_personal_data_remains(): void {
+		$ids       = $this->registrations_for( 'maija@example.test', 1, 200 );
+		$meta_keys = rytkoset_theme_get_event_registration_meta_keys();
+		$this->fail_email_deletion( $ids );
+
+		$this->assertFalse( rytkoset_theme_anonymize_event_registration( 200 ) );
+		$this->assertSame( '', get_post_meta( 200, $meta_keys['anonymized_at'], true ) );
+		$this->assertSame( 'maija@example.test', get_post_meta( 200, $meta_keys['email'], true ) );
+	}
+
+	public function test_eraser_reaches_rows_after_a_full_page_of_failing_rows_and_finishes(): void {
+		$ids = $this->registrations_for( 'maija@example.test', 51, 300 );
+		$this->fail_email_deletion( array_slice( $ids, 0, 50 ) );
+
+		$result = rytkoset_theme_erase_event_registration_personal_data( 'maija@example.test' );
+
+		$this->assertTrue( $result['done'] );
+		$this->assertTrue( $result['items_removed'] );
+		$this->assertTrue( $result['items_retained'] );
+		$this->assertStringContainsString( '50 tapahtumailmoittautumista ei voitu anonymisoida', implode( ' ', $result['messages'] ) );
+		$this->assertSame( '', get_post_meta( 350, rytkoset_theme_get_event_registration_meta_keys()['email'], true ) );
+	}
+
+	public function test_eraser_with_only_failing_rows_finishes_instead_of_looping(): void {
+		$ids = $this->registrations_for( 'maija@example.test', 60, 400 );
+		$this->fail_email_deletion( $ids );
+
+		$result = rytkoset_theme_erase_event_registration_personal_data( 'maija@example.test' );
+
+		$this->assertTrue( $result['done'] );
+		$this->assertFalse( $result['items_removed'] );
+		$this->assertStringContainsString( '60 tapahtumailmoittautumista', implode( ' ', $result['messages'] ) );
+	}
+
+	public function test_eraser_continues_over_calls_and_reports_retained_rows_once(): void {
+		$ids = $this->registrations_for( 'maija@example.test', 60, 500 );
+		$this->fail_email_deletion( array_slice( $ids, 0, 10 ) );
+
+		$first = rytkoset_theme_erase_event_registration_personal_data( 'maija@example.test', 1 );
+		$this->assertFalse( $first['done'] );
+		$this->assertFalse( $first['items_retained'] );
+		$this->assertSame( array( 'Henkilötietoja poistettiin 40 tapahtumailmoittautumisesta.' ), $first['messages'] );
+
+		$second = rytkoset_theme_erase_event_registration_personal_data( 'maija@example.test', 2 );
+		$this->assertTrue( $second['done'] );
+		$this->assertStringContainsString( '10 tapahtumailmoittautumista', implode( ' ', $second['messages'] ) );
+
+		$this->assertSame( array_slice( $ids, 0, 10 ), rytkoset_theme_get_event_registration_ids_by_email( 'maija@example.test', 1, 100 ) );
+	}
 }

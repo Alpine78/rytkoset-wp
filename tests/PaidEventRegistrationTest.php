@@ -18,6 +18,48 @@ final class PaidEventRegistrationTest extends Rytkoset_Theme_Test_Case {
 		return new WC_Product( array() );
 	}
 
+	public function test_order_pay_is_blocked_after_the_registration_deadline(): void {
+		$GLOBALS['rytkoset_test_now'] = '2026-08-10 12:00:00';
+
+		$open   = new WC_Product( array( '_rytkoset_registration_mode' => 'tampere_2026', '_rytkoset_registration_deadline' => '2026-08-10' ), 0, 'publish', 'Avoin tapahtuma' );
+		$closed = new WC_Product( array( '_rytkoset_registration_mode' => 'tampere_2026', '_rytkoset_registration_deadline' => '2026-08-09' ), 0, 'publish', 'Sukujuhla' );
+
+		$this->assertTrue( rytkoset_theme_block_paid_event_order_pay_after_deadline( true, $open ) );
+		$this->assertFalse( rytkoset_theme_block_paid_event_order_pay_after_deadline( true, $closed ) );
+		// Other products and an already failed stock verdict are left alone.
+		$this->assertTrue( rytkoset_theme_block_paid_event_order_pay_after_deadline( true, $this->plain_product() ) );
+		$this->assertFalse( rytkoset_theme_block_paid_event_order_pay_after_deadline( false, $open ) );
+
+		$order                       = new WC_Order();
+		$order->checkout_payment_url = 'https://rytkoset.test/kassa/maksa/55/?key=wc_order_x';
+		$order->items[]              = new Rytkoset_Test_Order_Item( $closed, 'Sukujuhla', 1 );
+
+		try {
+			rytkoset_theme_block_paid_event_pay_action_after_deadline( $order );
+			$this->fail( 'Expected the pay action to stop with a redirect.' );
+		} catch ( Rytkoset_Test_Redirect_Exception $redirect ) {
+			$this->assertSame( 'https://rytkoset.test/kassa/maksa/55/?key=wc_order_x', $redirect->location );
+		}
+
+		$this->assertTrue( wc_has_notice( 'Ilmoittautuminen (Sukujuhla) on päättynyt, joten tilausta ei voi enää maksaa. Ota tarvittaessa yhteyttä seuraan.', 'error' ) );
+
+		// The Store API pay-for-order route validates a pending order before payment.
+		$order->status = 'pending';
+		$errors        = new WP_Error();
+		do_action( 'woocommerce_checkout_validate_order_before_payment', $order, $errors );
+		$this->assertSame( array( 'rytkoset_paid_event_deadline_passed' ), $errors->get_error_codes() );
+		$this->assertStringContainsString( 'Ilmoittautuminen (Sukujuhla) on päättynyt', $errors->get_error_message() );
+
+		// An order whose event is still open passes through.
+		$open_order          = new WC_Order();
+		$open_order->items[] = new Rytkoset_Test_Order_Item( $open, 'Avoin tapahtuma', 1 );
+		rytkoset_theme_block_paid_event_pay_action_after_deadline( $open_order );
+
+		$open_errors = new WP_Error();
+		do_action( 'woocommerce_checkout_validate_order_before_payment', $open_order, $open_errors );
+		$this->assertSame( array(), $open_errors->get_error_codes() );
+	}
+
 	public function test_legacy_sku_and_parent_mode_remain_supported(): void {
 		$sku_product = new WC_Product( array( '_sku' => 'tampere-2026-osallistumismaksu' ) );
 		$parent      = rytkoset_test_register_product( 81, 'publish', 'Legacy event', array( '_rytkoset_registration_mode' => 'tampere_2026' ) );
@@ -85,6 +127,68 @@ final class PaidEventRegistrationTest extends Rytkoset_Theme_Test_Case {
 		$this->assertInstanceOf( WP_Error::class, rytkoset_theme_validate_paid_event_participant_email( 'ei-osoite', array( 'label' => 'Osallistuja 2: sähköposti' ) ) );
 		$this->assertSame( 'foo<script>@example.test', rytkoset_theme_sanitize_paid_event_participant_email( 'foo<script>@example.test' ) );
 		$this->assertInstanceOf( WP_Error::class, rytkoset_theme_validate_paid_event_participant_email( rytkoset_theme_sanitize_paid_event_participant_email( 'foo<script>@example.test' ), array( 'label' => 'Osallistuja 2: sähköposti' ) ) );
+	}
+
+	public function test_participant_fields_have_server_side_limits_and_field_specific_errors(): void {
+		$name_2 = array(
+			'id'    => 'rytkoset/participant_2_name',
+			'label' => 'Osallistuja 2: nimi',
+		);
+		$diet_3 = array(
+			'id'    => 'rytkoset/participant_3_diet',
+			'label' => 'Osallistuja 3: ruokarajoitteet tai allergiat',
+		);
+
+		$this->assertNull( rytkoset_theme_validate_paid_event_participant_text( str_repeat( 'ä', 200 ), $name_2 ) );
+
+		$name_error = rytkoset_theme_validate_paid_event_participant_text( str_repeat( 'ä', 201 ), $name_2 );
+		$diet_error = rytkoset_theme_validate_paid_event_participant_text( str_repeat( 'x', 201 ), $diet_3 );
+
+		$this->assertInstanceOf( WP_Error::class, $name_error );
+		$this->assertInstanceOf( WP_Error::class, $diet_error );
+		$this->assertSame( 'Kenttä ”Osallistuja 2: nimi” on liian pitkä. Enimmäispituus on 200 merkkiä.', $name_error->get_error_message() );
+		// Distinct codes keep each error attached to its own field when WooCommerce merges them.
+		$this->assertNotSame( $name_error->get_error_code(), $diet_error->get_error_code() );
+
+		$email_1 = array(
+			'id'    => 'rytkoset/participant_1_email',
+			'label' => 'Osallistuja 1: sähköposti',
+		);
+		$email_4 = array(
+			'id'    => 'rytkoset/participant_4_email',
+			'label' => 'Osallistuja 4: sähköposti',
+		);
+		$long    = str_repeat( 'a', 64 ) . '@' . str_repeat( 'b', 186 ) . '.test';
+
+		$this->assertSame( 256, strlen( $long ) );
+		$this->assertInstanceOf( WP_Error::class, rytkoset_theme_validate_paid_event_participant_email( $long, $email_1 ) );
+		$this->assertNotSame(
+			rytkoset_theme_validate_paid_event_participant_email( 'ei-osoite', $email_1 )->get_error_code(),
+			rytkoset_theme_validate_paid_event_participant_email( 'ei-osoite', $email_4 )->get_error_code()
+		);
+	}
+
+	public function test_dev_organizer_failure_note_omits_message_and_transport_details(): void {
+		$GLOBALS['rytkoset_test_environment_type'] = 'development';
+
+		$order     = new WC_Order();
+		$order->id = 91;
+		rytkoset_test_register_post( 12, 'rytkoset_event', 'Sukujuhla' );
+
+		$error = new WP_Error( 'wp_mail_failed', 'Invalid address: (to): maija.meikalainen@example.test' );
+		rytkoset_theme_add_event_organizer_notification_debug_note( $order, 12, $error, 2 );
+
+		$note = implode( "\n", $order->notes );
+		$this->assertStringContainsString( 'Tapahtuma: Sukujuhla', $note );
+		$this->assertStringContainsString( 'Virhekoodit: wp_mail_failed', $note );
+		$this->assertStringContainsString( 'Vastaanottajia: 2', $note );
+		$this->assertStringNotContainsString( 'example.test', $note );
+
+		// Production never writes the debug note.
+		$GLOBALS['rytkoset_test_environment_type'] = 'production';
+		$order->notes                              = array();
+		rytkoset_theme_add_event_organizer_notification_debug_note( $order, 12, $error, 2 );
+		$this->assertSame( array(), $order->notes );
 	}
 
 	public function test_paid_participant_email_stays_with_its_order_position(): void {
